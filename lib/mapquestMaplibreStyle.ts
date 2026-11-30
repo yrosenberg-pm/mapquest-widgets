@@ -54,14 +54,13 @@ const TILE_STYLE_PATH: Record<MapQuestTileType, string> = {
 const SUBDOMAINS = ['a', 'b', 'c', 'd'];
 
 function mapQuestTileUrls(apiKey: string, stylePath: string): string[] {
+  const useProxy =
+    mapQuestMapsProxyEnabled() ||
+    (process.env.NODE_ENV === 'production' && !apiKey?.trim());
   return SUBDOMAINS.map((sub) => {
     const raw = `https://${sub}.tiles.mapquest.com/render/latest/${stylePath}/{z}/{x}/{y}/256/png`;
-    const proxyTiles =
-      mapQuestMapsProxyEnabled() ||
-      (process.env.NODE_ENV === 'production' && !apiKey?.trim());
-    if (proxyTiles) {
-      return mapQuestResourceProxyUrl(raw, apiKey || null);
-    }
+    // Keep {z}/{x}/{y} literal — MapLibre substitutes before transformRequest proxies.
+    if (useProxy) return raw;
     return `${raw}?key=${encodeURIComponent(apiKey)}`;
   });
 }

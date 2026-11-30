@@ -675,8 +675,26 @@ export default function MapQuestMap({
       }
     };
 
-    map.on('load', handleReady);
-    if (map.loaded()) handleReady();
+    const bumpResize = () => {
+      window.requestAnimationFrame(() => {
+        try {
+          map.resize();
+        } catch {
+          /* ignore */
+        }
+      });
+    };
+
+    map.on('load', () => {
+      handleReady();
+      bumpResize();
+      window.setTimeout(bumpResize, 100);
+      window.setTimeout(bumpResize, 400);
+    });
+    if (map.loaded()) {
+      handleReady();
+      bumpResize();
+    }
 
     return () => {
       isMounted = false;

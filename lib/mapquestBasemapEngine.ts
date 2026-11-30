@@ -10,6 +10,7 @@ import {
   vectorThemeForBasemap,
   type MapQuestTileType,
 } from '@/lib/mapquestMaplibreStyle';
+import { mapQuestMapsProxyEnabled } from '@/lib/mapquestResourceProxy';
 import type { Map as MaplibreMap } from 'maplibre-gl';
 
 /** Reads `NEXT_PUBLIC_MAPQUEST_VECTOR_BASEMAP` — off only when `0` / `false` / `off`. */
@@ -18,8 +19,8 @@ export function mapQuestVectorBasemapEnabled(): boolean {
   const v = raw?.trim().toLowerCase();
   if (v === '0' || v === 'false' || v === 'off' || v === 'no') return false;
   if (v === '1' || v === 'true' || v === 'on' || v === 'yes') return true;
-  // Unset: default on in local dev so vector work is visible without extra env wiring.
-  return process.env.NODE_ENV === 'development';
+  // Unset: vector in dev and when the gallery proxies tiles (matches Map Styles widget).
+  return process.env.NODE_ENV === 'development' || mapQuestMapsProxyEnabled();
 }
 
 /** True when this basemap should load a MapQuest vector style URL (road themes only). */
