@@ -1,8 +1,7 @@
 // app/api/mapquest/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { searchV2MatchesFilter } from '@/lib/mapquestPoiMatch';
-
-const MAPQUEST_KEY = process.env.MAPQUEST_API_KEY;
+import { getServerMapQuestApiKey } from '@/lib/mapquestServerKey';
 
 /** Search v4 /place often returns [] for standard developer keys; v2 radius + mqap.ntpois returns POIs. Response normalized to v4-style `{ results }`. */
 const SEARCH_V2_RADIUS = 'https://www.mapquestapi.com/search/v2/radius';
@@ -176,7 +175,7 @@ export async function GET(request: NextRequest) {
 
   // Customer-provided key (via embed URL) takes precedence over server env key
   const clientKey = searchParams.get('apiKey');
-  const apiKey = clientKey || MAPQUEST_KEY;
+  const apiKey = getServerMapQuestApiKey(clientKey);
 
   if (!apiKey) {
     return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
@@ -490,7 +489,7 @@ export async function GET(request: NextRequest) {
 async function handleTruckRoutePost(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const clientKey = searchParams.get('apiKey');
-  const apiKey = clientKey || MAPQUEST_KEY;
+  const apiKey = getServerMapQuestApiKey(clientKey);
 
   if (!apiKey) {
     return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
@@ -559,7 +558,7 @@ export async function POST(request: NextRequest) {
 
   if (endpoint === 'directions') {
     try {
-      const apiKey = searchParams.get('apiKey') || MAPQUEST_KEY;
+      const apiKey = getServerMapQuestApiKey(searchParams.get('apiKey'));
       if (!apiKey) {
         return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
       }
@@ -583,7 +582,7 @@ export async function POST(request: NextRequest) {
 
   if (endpoint === 'routematrix') {
     try {
-      const apiKey = searchParams.get('apiKey') || MAPQUEST_KEY;
+      const apiKey = getServerMapQuestApiKey(searchParams.get('apiKey'));
       if (!apiKey) {
         return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
       }
@@ -607,7 +606,7 @@ export async function POST(request: NextRequest) {
 
   if (endpoint === 'fleet-optimized-route') {
     try {
-      const apiKey = searchParams.get('apiKey') || MAPQUEST_KEY;
+      const apiKey = getServerMapQuestApiKey(searchParams.get('apiKey'));
       if (!apiKey) {
         return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
       }

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { assertMapQuestProxyTarget } from '@/lib/mapquestResourceProxy';
-
-const SERVER_KEY = process.env.MAPQUEST_API_KEY;
+import { getServerMapQuestApiKey } from '@/lib/mapquestServerKey';
 
 export const runtime = 'nodejs';
 
@@ -29,9 +28,15 @@ async function proxyGet(request: NextRequest) {
   }
 
   const clientKey = searchParams.get('apiKey')?.trim();
-  const apiKey = clientKey || SERVER_KEY;
+  const apiKey = getServerMapQuestApiKey(clientKey);
   if (!apiKey) {
-    return NextResponse.json({ error: 'API key not configured on server' }, { status: 500 });
+    return NextResponse.json(
+      {
+        error:
+          'API key not configured on server. Set MAPQUEST_API_KEY (preferred) or NEXT_PUBLIC_MAPQUEST_API_KEY in the host environment.',
+      },
+      { status: 500 },
+    );
   }
 
   const upstream = attachKey(parsed, apiKey);
