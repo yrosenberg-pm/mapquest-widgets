@@ -24,6 +24,7 @@ import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import { geocode, searchPlaces } from '@/lib/mapquest';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
+import { resolveMapWidgetApiKey } from '@/lib/galleryMapApiKey';
 import {
   filterPillBorder,
   prismWidgetThemeProps,
@@ -122,8 +123,6 @@ function parkingMarkerSvg(selected: boolean): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
-
 export default function ParkingFinder({
   accentColor = '#8B5CF6',
   darkMode = false,
@@ -133,7 +132,9 @@ export default function ParkingFinder({
   fontFamily,
   defaultDestination = '',
   defaultMapCenter,
+  apiKey: apiKeyProp,
 }: ParkingFinderProps) {
+  const apiKey = resolveMapWidgetApiKey(apiKeyProp);
   const [destination, setDestination] = useState(defaultDestination);
   const [destCoords, setDestCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);

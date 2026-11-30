@@ -51,11 +51,11 @@ import { DEMO_REGIONS, DEFAULT_DEMO_REGION_ID, getDemoRegion, REGION_LOCKED_WIDG
 import { getWidgetLocationProps } from '@/lib/demo/widgetLocationProps';
 import type { DemoMapProps } from '@/lib/demo/mapDefaults';
 import { setSearchContext } from '@/lib/mapquest';
-import { mapQuestMapsProxyEnabled } from '@/lib/mapquestResourceProxy';
+import { getGalleryMapApiKey } from '@/lib/galleryMapApiKey';
 
 const PUBLIC_MAPQUEST_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 /** Gallery map tiles/styles: server key via proxy when enabled (not exposed in Network). */
-const GALLERY_MAP_API_KEY = mapQuestMapsProxyEnabled() ? '' : PUBLIC_MAPQUEST_KEY;
+const GALLERY_MAP_API_KEY = getGalleryMapApiKey();
 const API_KEY = PUBLIC_MAPQUEST_KEY;
 
 /** Zonar co-branding is scoped to the truck route planner widget only. */

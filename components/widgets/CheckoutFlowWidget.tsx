@@ -2,7 +2,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, AlertTriangle, XCircle, Loader2, ShoppingBag, Lock, MapPin } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, XCircle, Loader2, ShoppingBag, Lock, MapPin, X } from 'lucide-react';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import { geocodeLocations } from '@/lib/mapquest';
@@ -219,8 +219,24 @@ function AddressLine1Autocomplete({
           className="flex-1 pr-6 py-0 text-sm font-medium outline-none bg-transparent"
           style={{ color: 'var(--text-main)' }}
         />
-        <div className="flex-shrink-0">
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--text-muted)' }} /> : null}
+        <div className="flex-shrink-0 flex items-center gap-1">
+          {loading ? (
+            <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--text-muted)' }} aria-hidden />
+          ) : value.trim() ? (
+            <button
+              type="button"
+              aria-label="Clear address"
+              className="p-0.5 rounded-md transition-opacity hover:opacity-80"
+              style={{ color: 'var(--text-muted)' }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onChange('');
+                closeDropdown();
+              }}
+            >
+              <X className="w-4 h-4" aria-hidden />
+            </button>
+          ) : null}
         </div>
       </div>
 

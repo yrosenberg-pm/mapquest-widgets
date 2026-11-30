@@ -9,6 +9,7 @@ import { geocode } from '@/lib/mapquest';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import AddressAutocomplete from '../AddressAutocomplete';
+import SearchInputClearButton from '../SearchInputClearButton';
 import WidgetHeader from './WidgetHeader';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
@@ -418,11 +419,25 @@ export default function MultiZoneCoverage({
                     style={{ color: 'var(--text-main)' }}
                   />
                   {loading ? (
-                    <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" style={{ color: 'var(--text-muted)' }} />
+                    <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />
                   ) : searchQuery.trim() ? (
-                    <button type="button" onClick={() => addZone(searchQuery)} className="flex-shrink-0 hover:brightness-110 transition-all" style={{ color: accentColor }}>
-                      <Plus className="w-4 h-4" />
-                    </button>
+                    <>
+                      <SearchInputClearButton
+                        onClear={() => handleSearchChange('')}
+                        ariaLabel="Clear search"
+                        className="flex-shrink-0"
+                        style={{ color: 'var(--text-muted)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addZone(searchQuery)}
+                        className="flex-shrink-0 hover:brightness-110 transition-all"
+                        style={{ color: accentColor }}
+                        aria-label="Add zone"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden />
+                      </button>
+                    </>
                   ) : null}
                 </div>
                 {/* Suggestions dropdown */}

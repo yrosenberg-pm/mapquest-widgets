@@ -36,6 +36,7 @@ import {
 import { syncMapBasemapChrome } from '@/lib/maplibre/attribution';
 import { injectMapQuestMapStyles } from '@/lib/maplibre/injectedStyles';
 import { registerMaplibreWorker } from '@/lib/maplibre/registerWorker';
+import { attachTrackpadPitchScroll } from '@/lib/maplibre/trackpadPitch';
 import { geocode } from '@/lib/mapquest';
 import type { DemoMapProps } from '@/lib/demo/mapDefaults';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
@@ -273,6 +274,8 @@ export default function MapStylesWidget({
     };
     map.on('style.load', onStyleLoad);
 
+    const detachTrackpadPitch = attachTrackpadPitchScroll(map, { mode: 'always' });
+
     mapRef.current = map;
     setMapReady(true);
 
@@ -327,6 +330,7 @@ export default function MapStylesWidget({
       map.off('load', onLoad);
       map.off('idle', onIdle);
       map.off('error', onError);
+      detachTrackpadPitch();
       try {
         map.remove();
       } catch {
@@ -521,7 +525,7 @@ export default function MapStylesWidget({
                   : '0 1px 2px rgba(255,255,255,0.8)',
               }}
             >
-              Tilt: Ctrl or ⌘ + right‑click drag
+              Tilt: ⌘ + two‑finger scroll · pinch to zoom
             </p>
           </div>
         </div>

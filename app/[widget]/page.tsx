@@ -48,11 +48,9 @@ import {
   MapStylesWidget,
 } from '@/components/widgets';
 
-import { mapQuestMapsProxyEnabled } from '@/lib/mapquestResourceProxy';
+import { getGalleryMapApiKey } from '@/lib/galleryMapApiKey';
 
-const ENV_API_KEY = mapQuestMapsProxyEnabled()
-  ? ''
-  : process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
+const ENV_API_KEY = getGalleryMapApiKey();
 
 // Valid widget IDs
 const VALID_WIDGETS = [

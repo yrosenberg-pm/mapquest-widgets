@@ -254,20 +254,19 @@ export default function SmartAddressInput({
             e.currentTarget.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.12)';
           }}
         />
-        <div className="absolute right-3 top-1/2 -translate-y-1/2 z-10">
+        <div className="absolute right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center">
           {loading ? (
-            <Loader2 
-              className="w-4 h-4 animate-spin" 
-              style={{ color: textMuted }} 
-            />
-          ) : selectedAddress ? (
-            <button 
-              onClick={clearSelection} 
+            <Loader2 className="w-4 h-4 animate-spin" style={{ color: textMuted }} aria-hidden />
+          ) : query.trim() ? (
+            <button
+              onClick={clearSelection}
               type="button"
+              aria-label="Clear address"
               className="p-1 rounded transition-colors cursor-pointer hover:opacity-80"
               style={{ color: textMuted }}
+              onMouseDown={(e) => e.preventDefault()}
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden />
             </button>
           ) : null}
         </div>

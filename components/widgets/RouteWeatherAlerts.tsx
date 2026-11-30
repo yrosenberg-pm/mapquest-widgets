@@ -23,6 +23,7 @@ import {  Cloud,
   Trash2,
   ChevronDown,
   ChevronUp,
+  X,
 } from 'lucide-react';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
@@ -30,6 +31,7 @@ import WidgetHeader from './WidgetHeader';
 import CollapsibleSection from './CollapsibleSection';
 import { geocode as mqGeocode, searchAhead } from '@/lib/mapquest';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
+import { resolveMapWidgetApiKey } from '@/lib/galleryMapApiKey';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 
 type Severity = 'warning' | 'watch' | 'advisory';
@@ -681,8 +683,27 @@ function AutosuggestInput({
             className="w-full pr-8 py-0 text-sm font-medium outline-none bg-transparent"
             style={{ color: 'var(--text-main)' }}
           />
-          <div className="absolute right-0 top-1/2 -translate-y-1/2">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--text-muted)' }} /> : null}
+          <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center">
+            {loading ? (
+              <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--text-muted)' }} aria-hidden />
+            ) : query.trim() ? (
+              <button
+                type="button"
+                aria-label="Clear address"
+                className="p-0.5 rounded-md transition-opacity hover:opacity-80"
+                style={{ color: 'var(--text-muted)' }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  lastSelectedQueryRef.current = null;
+                  setQuery('');
+                  onChange('');
+                  setItems([]);
+                  setOpen(false);
+                }}
+              >
+                <X className="w-4 h-4" aria-hidden />
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -764,6 +785,7 @@ export default function RouteWeatherAlerts({
   defaultDestination = '',
   defaultMapCenter,
   defaultMapZoom,
+  apiKey: apiKeyProp,
 }: {
   accentColor?: string;
   darkMode?: boolean;
@@ -774,6 +796,7 @@ export default function RouteWeatherAlerts({
   defaultPlace?: string;
   defaultDestination?: string;
 } & DemoMapProps) {
+  const mapApiKey = resolveMapWidgetApiKey(apiKeyProp);
   const [placeText, setPlaceText] = useState(defaultPlace);
   const [place, setPlace] = useState<PlaceSelection | null>(null);
   const [destText, setDestText] = useState(defaultDestination);
@@ -1597,7 +1620,7 @@ export default function RouteWeatherAlerts({
         {/* Map */}
         <div className="relative h-[320px] md:h-auto md:w-[60%] md:order-2">
           <MapQuestMap
-            apiKey={process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || ''}
+            apiKey={mapApiKey}
             center={mapCenter}
             zoom={place && !dest ? 9 : 4}
             // Let the directions polyline drive fitBounds when both ends exist (avoids fighting the route line).

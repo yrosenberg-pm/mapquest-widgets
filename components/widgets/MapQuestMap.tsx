@@ -3,6 +3,7 @@
 import { easeInOutCubic, jitter } from '@/lib/gallery/jitter';
 import { layoutMapQuestAttribution } from '@/lib/maplibre/attribution';
 import { registerMaplibreWorker } from '@/lib/maplibre/registerWorker';
+import { attachTrackpadPitchScroll } from '@/lib/maplibre/trackpadPitch';
 import {
   containerPointToLatLng,
   coordsToBounds,
@@ -29,6 +30,7 @@ import {
   applyMapQuestBasemapChange,
   mapQuestVectorBasemapEnabled,
 } from '@/lib/mapquestBasemapEngine';
+import { resolveMapWidgetApiKey } from '@/lib/galleryMapApiKey';
 import { mapQuestMapsReady } from '@/lib/mapquestResourceProxy';
 import {
   MAPQUEST_RASTER_SOURCE_ID,
@@ -524,6 +526,7 @@ export default function MapQuestMap({
   lockBasemap,
   hideMapAttribution = false,
 }: MapQuestMapProps) {
+  const mapApiKey = resolveMapWidgetApiKey(apiKey);
   const safeMarkers = markers ?? [];
   const safeCircles = circles ?? [];
   const safePolygons = polygons ?? [];
@@ -614,7 +617,7 @@ export default function MapQuestMap({
   }, [mapReady]);
 
   useEffect(() => {
-    if (!containerRef.current || !mapQuestMapsReady(apiKey)) return;
+    if (!containerRef.current || !mapQuestMapsReady(mapApiKey)) return;
 
     registerMaplibreWorker();
 
@@ -632,7 +635,7 @@ export default function MapQuestMap({
 
     const map = new MaplibreMap({
       container,
-      style: resolveMapQuestMapStyle(apiKey, initialBasemap, vectorBasemap),
+      style: resolveMapQuestMapStyle(mapApiKey, initialBasemap, vectorBasemap),
       center: [safeCenter.lng, safeCenter.lat],
       zoom,
       minZoom,
@@ -646,8 +649,15 @@ export default function MapQuestMap({
       touchZoomRotate: interactive,
       refreshExpiredTiles: true,
       maxTileCacheSize: null,
-      transformRequest: createMapQuestTransformRequest(apiKey),
+      transformRequest: createMapQuestTransformRequest(mapApiKey),
+      dragRotate: interactive,
+      pitchWithRotate: interactive,
+      keyboard: interactive,
     });
+
+    const detachTrackpadPitch = interactive
+      ? attachTrackpadPitchScroll(map, { mode: 'when-pitched' })
+      : () => {};
 
     if (showZoomControls) {
       map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
@@ -675,6 +685,7 @@ export default function MapQuestMap({
       clearMarkers(truckMarkersRef.current);
       driverMarkerRef.current?.remove();
       driverMarkerRef.current = null;
+      detachTrackpadPitch();
       try {
         map.remove();
       } catch {
@@ -686,7 +697,7 @@ export default function MapQuestMap({
     // Basemap light/dark and mapType are applied in the dedicated basemap effect below.
     // Do not list darkMode/mapType here — recreating the map on theme toggle leaves mapReady
     // true for one effect flush and overlay effects throw against an unloaded map instance.
-  }, [apiKey, vectorBasemap]);
+  }, [mapApiKey, vectorBasemap]);
 
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
@@ -783,7 +794,7 @@ export default function MapQuestMap({
     if (darkMode) container.classList.add('dark-map');
     else container.classList.remove('dark-map');
 
-    const styleReplaced = applyMapQuestBasemapChange(map, apiKey, tileType, vectorBasemap);
+    const styleReplaced = applyMapQuestBasemapChange(map, mapApiKey, tileType, vectorBasemap);
     const afterBasemap = () => {
       map.resize();
       layoutMapQuestAttribution(map, darkMode, { visible: !hideMapAttribution });
@@ -796,7 +807,7 @@ export default function MapQuestMap({
     } else {
       window.setTimeout(afterBasemap, 100);
     }
-  }, [darkMode, mapReady, mapType, lockBasemap, apiKey, hideMapAttribution, vectorBasemap]);
+  }, [darkMode, mapReady, mapType, lockBasemap, mapApiKey, hideMapAttribution, vectorBasemap]);
 
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;

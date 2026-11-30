@@ -115,7 +115,7 @@ export default function MapStylePickerThumbnail({ entry, apiKey, active, accentC
       }}
       aria-hidden
     >
-      {!apiKey?.trim() || failed ? (
+      {!mapQuestMapsReady(apiKey) || failed ? (
         <div className="absolute inset-0 flex items-center justify-center">
           <Layers
             className="w-6 h-6"

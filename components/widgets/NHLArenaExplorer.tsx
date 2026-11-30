@@ -6,6 +6,7 @@ import { Utensils, ParkingCircle, Cloud, Sun, CloudRain, Snowflake, Navigation, 
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import AddressAutocomplete from '../AddressAutocomplete';
+import SearchInputClearButton from '../SearchInputClearButton';
 import WidgetHeader from './WidgetHeader';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
 import { geocode, getDirections as fetchMqDirections, searchPlaces } from '@/lib/mapquest';
@@ -668,14 +669,22 @@ export default function NHLArenaExplorer({
               <span className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }}>
                 <Search className="w-4 h-4" />
               </span>
-              <input 
-                type="text" 
-                placeholder="Search teams..." 
-                value={searchQuery} 
+              <input
+                type="text"
+                placeholder="Search teams..."
+                value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 className="prism-input w-full text-sm"
-                style={{ height: '36px', paddingLeft: '42px' }}
+                style={{ height: '36px', paddingLeft: '42px', paddingRight: searchQuery.trim() ? '36px' : undefined }}
               />
+              {searchQuery.trim() ? (
+                <SearchInputClearButton
+                  onClear={() => setSearchQuery('')}
+                  ariaLabel="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2"
+                  style={{ color: 'var(--text-muted)' }}
+                />
+              ) : null}
             </div>
           </div>
           <div className="flex-1 overflow-y-auto prism-scrollbar p-1.5 space-y-0.5">

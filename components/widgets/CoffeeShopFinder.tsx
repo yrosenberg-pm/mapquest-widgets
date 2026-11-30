@@ -9,6 +9,7 @@ import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import AddressAutocomplete from '../AddressAutocomplete';
 import WidgetHeader from './WidgetHeader';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
+import { resolveMapWidgetApiKey } from '@/lib/galleryMapApiKey';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 
 interface CoffeeShopLocation {
@@ -60,7 +61,9 @@ export default function CoffeeShopFinder({
   autoDetectLocation = true,
   defaultMapCenter,
   onStoreSelect,
+  apiKey: apiKeyProp,
 }: CoffeeShopFinderProps) {
+  const apiKey = resolveMapWidgetApiKey(apiKeyProp);
   const [searchQuery, setSearchQuery] = useState('');
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(
     autoDetectLocation ? null : defaultLocation,
@@ -352,7 +355,7 @@ export default function CoffeeShopFinder({
       <div className="flex flex-col md:flex-row md:h-[520px]">
         <div className="min-w-0 h-[300px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || ''}
+            apiKey={apiKey}
             center={mapCenter}
             zoom={mapZoom}
             minZoom={12}

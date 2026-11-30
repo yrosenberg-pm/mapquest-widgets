@@ -3,6 +3,7 @@
 
 import { useRef, useEffect } from 'react';
 import { MapPin, Loader2 } from 'lucide-react';
+import SearchInputClearButton from '@/components/SearchInputClearButton';
 import { useAddressAutocomplete } from '@/hooks/useAddressAutocomplete';
 
 interface AddressAutocompleteProps {
@@ -25,6 +26,10 @@ interface AddressAutocompleteProps {
   closeToken?: number;
   /** Runs after blur (called after autocomplete closes dropdown). Useful for deferred geocode. */
   onInputBlur?: () => void;
+  /** Show × to clear when the field has text (default true). */
+  showClearButton?: boolean;
+  /** Extra cleanup when clear is pressed (onChange('') always runs). */
+  onClear?: () => void;
 }
 
 export default function AddressAutocomplete({
@@ -45,6 +50,8 @@ export default function AddressAutocomplete({
   readOnly = false,
   closeToken,
   onInputBlur,
+  showClearButton = true,
+  onClear,
 }: AddressAutocompleteProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const {
@@ -80,6 +87,15 @@ export default function AddressAutocomplete({
   const border = borderColor || defaultBorderColor;
   const hoverBg = darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-50';
 
+  const canClear =
+    showClearButton && !readOnly && Boolean(value.trim());
+
+  const handleClear = () => {
+    onChange('');
+    closeDropdown();
+    onClear?.();
+  };
+
   return (
     <div ref={containerRef} className={`relative ${className}`} style={style}>
       <div className="relative">
@@ -99,8 +115,16 @@ export default function AddressAutocomplete({
           placeholder={placeholder}
           className={`w-full ${hideIcon ? 'pl-3' : 'pl-10'} pr-10 py-2.5 text-sm ${bg} ${text} rounded-lg border ${border} focus:outline-none focus:ring-2 focus:ring-blue-500/50`}
         />
-        <div className="absolute right-3 top-1/2 -translate-y-1/2 z-10">
-          {loading && <Loader2 className={`w-4 h-4 animate-spin ${muted}`} />}
+        <div className="absolute right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center">
+          {loading ? (
+            <Loader2 className={`w-4 h-4 animate-spin ${muted}`} aria-hidden />
+          ) : canClear ? (
+            <SearchInputClearButton
+              onClear={handleClear}
+              ariaLabel="Clear address"
+              mutedClassName={muted}
+            />
+          ) : null}
         </div>
       </div>
 
