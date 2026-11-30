@@ -10,6 +10,7 @@ import {
 } from '@/lib/mapStyles/config';
 import { Loader2 } from 'lucide-react';
 import { setApiKey, setSearchContext } from '@/lib/mapquest';
+import { streetViewShellMaxWidthClass } from '@/lib/streetViewLayout';
 import { streetViewBorderRadius } from '@/lib/streetViewRadius';
 import { DEFAULT_DEMO_REGION_ID, DEMO_REGIONS, getDemoRegion } from '@/lib/demo/demoRegions';
 import { getWidgetLocationProps } from '@/lib/demo/widgetLocationProps';
@@ -466,7 +467,7 @@ export default function WidgetPage() {
             <div
               className={
                 isStreetViewRoute
-                  ? 'w-full max-w-full overflow-hidden md:max-w-[min(2400px,calc(75%_-_225px))]'
+                  ? streetViewShellMaxWidthClass
                   : 'w-full md:w-auto'
               }
               ref={widgetMeasureRef}

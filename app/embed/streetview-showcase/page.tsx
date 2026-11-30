@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { setApiKey } from '@/lib/mapquest';
 import MapillaryStreetViewShowcase from '@/components/widgets/MapillaryStreetViewShowcase';
+import { streetViewShellMaxWidthClass } from '@/lib/streetViewLayout';
 import { streetViewBorderRadius } from '@/lib/streetViewRadius';
 
 const ENV_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
@@ -38,7 +39,7 @@ function StreetViewShowcaseDemoInner() {
         MapQuest Platform — Street View (demo)
       </h1>
       <div
-        className="mx-auto w-full max-w-full overflow-hidden md:max-w-[min(2400px,calc(75%_-_225px))]"
+        className={`mx-auto ${streetViewShellMaxWidthClass}`}
         style={{
           borderRadius: streetViewBorderRadius(undefined),
           boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',

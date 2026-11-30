@@ -206,6 +206,13 @@ body {
   overflow: hidden !important;
 }
 
+/* Must sit on the same element as the gallery measure box (absolute + width 100%). */
+@media (min-width: 768px) {
+  .streetview-gallery-shell {
+    max-width: min(1950px, calc(56.25% - 19px));
+  }
+}
+
 /* Mapillary host: WebGL canvas gets drags; avoid CSS that blurs/upscales badly */
 .mapillary-streetview-host,
 .mapillary-streetview-host canvas {

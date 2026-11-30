@@ -46,6 +46,7 @@ import {
   isMapStyleBasemapDark,
 } from '@/lib/mapStyles/config';
 import { ZONAR_BRAND, type TruckRouteTraceState } from '@/lib/truckRoutePlannerTrace';
+import { streetViewShellMaxWidthClass } from '@/lib/streetViewLayout';
 import { streetViewBorderRadius } from '@/lib/streetViewRadius';
 import { DEMO_REGIONS, DEFAULT_DEMO_REGION_ID, getDemoRegion, REGION_LOCKED_WIDGETS } from '@/lib/demo/demoRegions';
 import { getWidgetLocationProps } from '@/lib/demo/widgetLocationProps';
@@ -782,7 +783,7 @@ function HomeContent() {
             <div
               className={
                 activeWidget === 'streetview-showcase'
-                  ? 'w-full max-w-full overflow-hidden md:max-w-[min(2400px,calc(75%_-_225px))]'
+                  ? streetViewShellMaxWidthClass
                   : 'w-full md:w-auto'
               }
               ref={widgetMeasureRef}
@@ -1136,33 +1137,30 @@ function HomeContent() {
                   </div>
                 ) : (
                   <div
+                    ref={widgetMeasureRef}
                     className={
                       isStreetViewPlayground
-                        ? 'w-full max-w-full overflow-hidden md:max-w-[min(2400px,calc(75%_-_225px))]'
+                        ? streetViewShellMaxWidthClass
                         : 'w-full max-w-full md:w-auto'
                     }
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: '50%',
+                      transform:
+                        widgetScale < 1
+                          ? `translateX(-50%) scale(${widgetScale})`
+                          : 'translateX(-50%)',
+                      transformOrigin: 'top center',
+                      transition: 'transform 180ms ease',
+                      borderRadius: isStreetViewPlayground ? streetViewBorderRadius(borderRadius) : borderRadius,
+                      boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+                      overflow: 'hidden',
+                      width: isStreetViewPlayground ? '100%' : 'fit-content',
+                      maxWidth: isStreetViewPlayground ? undefined : '100%',
+                    }}
                   >
-                    <div
-                      ref={widgetMeasureRef}
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: '50%',
-                        transform:
-                          widgetScale < 1
-                            ? `translateX(-50%) scale(${widgetScale})`
-                            : 'translateX(-50%)',
-                        transformOrigin: 'top center',
-                        transition: 'transform 180ms ease',
-                        borderRadius: isStreetViewPlayground ? streetViewBorderRadius(borderRadius) : borderRadius,
-                        boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-                        overflow: 'hidden',
-                        width: isStreetViewPlayground ? '100%' : 'fit-content',
-                        maxWidth: isStreetViewPlayground ? undefined : '100%',
-                      }}
-                    >
-                      {renderWidget()}
-                    </div>
+                    {renderWidget()}
                   </div>
                 )}
               </div>
