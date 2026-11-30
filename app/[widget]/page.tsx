@@ -434,7 +434,8 @@ export default function WidgetPage() {
         <div
           className="w-full relative"
           style={{
-            height: !isMapStylesRoute && scaledHeight != null ? `${scaledHeight}px` : undefined,
+            height: !isMapStylesRoute ? `${scaledHeight ?? 640}px` : undefined,
+            minHeight: !isMapStylesRoute ? `${scaledHeight ?? 640}px` : undefined,
             transition: 'height 180ms ease',
           }}
         >

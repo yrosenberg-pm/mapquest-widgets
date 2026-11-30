@@ -7,7 +7,11 @@ export function mapQuestMapsProxyEnabled(): boolean {
 }
 
 export function mapQuestMapsReady(apiKey: string | undefined | null): boolean {
-  return Boolean(apiKey?.trim()) || mapQuestMapsProxyEnabled();
+  if (Boolean(apiKey?.trim())) return true;
+  if (mapQuestMapsProxyEnabled()) return true;
+  // Hosted gallery builds: basemaps load via /api/mapquest/resource with MAPQUEST_API_KEY on the host.
+  if (process.env.NODE_ENV === 'production') return true;
+  return false;
 }
 
 const MAPQUEST_HOST_PATTERNS = [

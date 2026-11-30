@@ -96,7 +96,10 @@ export function resolveStyleLoadTarget(
 /** Append MapQuest API key to MapQuest-hosted tile/style requests (never inject into unrelated URLs). */
 export function createMapQuestTransformRequest(apiKey: string) {
   return (url: string): { url: string } => {
-    if (mapQuestMapsProxyEnabled() && isMapQuestUpstreamResourceUrl(url)) {
+    const proxyTiles =
+      mapQuestMapsProxyEnabled() ||
+      (process.env.NODE_ENV === 'production' && !apiKey?.trim());
+    if (proxyTiles && isMapQuestUpstreamResourceUrl(url)) {
       const cleaned = /\bkey=/.test(url) ? stripMapQuestKeyFromUrl(url) : url;
       return { url: mapQuestResourceProxyUrl(cleaned, apiKey) };
     }

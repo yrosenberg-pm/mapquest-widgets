@@ -22,7 +22,10 @@ export function vectorThemeForBasemap(tileType: MapQuestTileType): MapQuestVecto
 
 export function resolveMapQuestVectorStyleUrl(apiKey: string, theme: MapQuestVectorTheme): string {
   const base = `https://www.mapquestapi.com/styles/v1/${theme}`;
-  if (mapQuestMapsProxyEnabled()) {
+  const proxyStyle =
+    mapQuestMapsProxyEnabled() ||
+    (process.env.NODE_ENV === 'production' && !apiKey?.trim());
+  if (proxyStyle) {
     return mapQuestResourceProxyUrl(base, apiKey || null);
   }
   return `${base}?key=${encodeURIComponent(apiKey)}`;
@@ -53,7 +56,10 @@ const SUBDOMAINS = ['a', 'b', 'c', 'd'];
 function mapQuestTileUrls(apiKey: string, stylePath: string): string[] {
   return SUBDOMAINS.map((sub) => {
     const raw = `https://${sub}.tiles.mapquest.com/render/latest/${stylePath}/{z}/{x}/{y}/256/png`;
-    if (mapQuestMapsProxyEnabled()) {
+    const proxyTiles =
+      mapQuestMapsProxyEnabled() ||
+      (process.env.NODE_ENV === 'production' && !apiKey?.trim());
+    if (proxyTiles) {
       return mapQuestResourceProxyUrl(raw, apiKey || null);
     }
     return `${raw}?key=${encodeURIComponent(apiKey)}`;

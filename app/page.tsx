@@ -1068,8 +1068,12 @@ function HomeContent() {
               <div
                 className="relative w-full"
                 style={{
-                  height: !isMapStylesDemo && scaledHeight != null ? `${scaledHeight}px` : undefined,
-                  minHeight: !isMapStylesDemo && scaledHeight != null ? `${scaledHeight}px` : undefined,
+                  height: !isMapStylesDemo
+                    ? `${scaledHeight ?? 640}px`
+                    : undefined,
+                  minHeight: !isMapStylesDemo
+                    ? `${scaledHeight ?? 640}px`
+                    : undefined,
                   transition: 'height 180ms ease',
                 }}
               >
