@@ -53,6 +53,7 @@ import { getWidgetLocationProps } from '@/lib/demo/widgetLocationProps';
 import type { DemoMapProps } from '@/lib/demo/mapDefaults';
 import { setSearchContext } from '@/lib/mapquest';
 import { getGalleryMapApiKey } from '@/lib/galleryMapApiKey';
+import { prefetchMapQuestVectorStyles } from '@/lib/mapquestVectorPrefetch';
 
 const PUBLIC_MAPQUEST_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 /** Gallery map tiles/styles: server key via proxy when enabled (not exposed in Network). */
@@ -307,6 +308,10 @@ function HomeContent() {
     }
     setPrefsLoaded(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    prefetchMapQuestVectorStyles(GALLERY_MAP_API_KEY);
+  }, []);
 
   // Set widget from URL parameter (takes priority)
   useEffect(() => {

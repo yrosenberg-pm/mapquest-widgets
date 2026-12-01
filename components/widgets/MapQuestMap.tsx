@@ -32,6 +32,7 @@ import {
 } from '@/lib/mapquestBasemapEngine';
 import { resolveMapWidgetApiKey } from '@/lib/galleryMapApiKey';
 import { mapQuestMapsReady } from '@/lib/mapquestResourceProxy';
+import { prefetchMapQuestVectorStyles } from '@/lib/mapquestVectorPrefetch';
 import {
   MAPQUEST_RASTER_SOURCE_ID,
   resolveMapQuestBasemapType,
@@ -633,6 +634,10 @@ export default function MapQuestMap({
     if (darkMode) container.classList.add('dark-map');
     else container.classList.remove('dark-map');
 
+    if (vectorBasemap) {
+      prefetchMapQuestVectorStyles(mapApiKey);
+    }
+
     const map = new MaplibreMap({
       container,
       style: resolveMapQuestMapStyle(mapApiKey, initialBasemap, vectorBasemap),
@@ -688,8 +693,6 @@ export default function MapQuestMap({
     map.on('load', () => {
       handleReady();
       bumpResize();
-      window.setTimeout(bumpResize, 100);
-      window.setTimeout(bumpResize, 400);
     });
     if (map.loaded()) {
       handleReady();

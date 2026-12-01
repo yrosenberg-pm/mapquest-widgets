@@ -10,6 +10,12 @@ function attachKey(target: URL, apiKey: string): string {
   return u.toString();
 }
 
+function isMapQuestHostedVectorStyle(target: URL): boolean {
+  return (
+    /^www\.mapquestapi\.com$/i.test(target.hostname) && /^\/styles\/v1\/(light|dark)\/?$/i.test(target.pathname)
+  );
+}
+
 async function proxyGet(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const target = searchParams.get('target');
@@ -41,6 +47,7 @@ async function proxyGet(request: NextRequest) {
 
   const upstream = attachKey(parsed, apiKey);
   const accept = request.headers.get('accept') ?? '*/*';
+  const vectorStyle = isMapQuestHostedVectorStyle(parsed);
 
   let upstreamRes: Response;
   try {
@@ -50,7 +57,7 @@ async function proxyGet(request: NextRequest) {
         Accept: accept,
         'User-Agent': 'mapquest-widgets-proxy',
       },
-      cache: 'no-store',
+      ...(vectorStyle ? { next: { revalidate: 86_400 } } : { cache: 'no-store' as const }),
     });
   } catch (e) {
     console.error('[mapquest/resource] upstream fetch failed:', e);
@@ -62,7 +69,9 @@ async function proxyGet(request: NextRequest) {
 
   const headers = new Headers();
   headers.set('Content-Type', contentType);
-  if (upstreamRes.ok && !contentType.includes('json')) {
+  if (upstreamRes.ok && vectorStyle) {
+    headers.set('Cache-Control', 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=3600');
+  } else if (upstreamRes.ok && !contentType.includes('json')) {
     headers.set('Cache-Control', 'public, max-age=3600, s-maxage=3600');
   } else {
     headers.set('Cache-Control', 'private, no-store');

@@ -50,6 +50,7 @@ import {
 } from '@/components/widgets';
 
 import { getGalleryMapApiKey } from '@/lib/galleryMapApiKey';
+import { prefetchMapQuestVectorStyles } from '@/lib/mapquestVectorPrefetch';
 
 const ENV_API_KEY = getGalleryMapApiKey();
 
@@ -167,6 +168,7 @@ export default function WidgetPage() {
       console.error('Failed to load preferences:', e);
     }
     setMounted(true);
+    prefetchMapQuestVectorStyles(ENV_API_KEY);
   }, [searchParams]);
 
   useEffect(() => {
