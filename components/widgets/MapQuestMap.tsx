@@ -1252,7 +1252,7 @@ export default function MapQuestMap({
           el.dataset.mqMarkerSig = sig;
         }
         mapMarker.setLngLat([spec.lng, spec.lat]);
-        byKey.delete(key);
+        if (key) byKey.delete(key);
         kept.push(mapMarker);
       }
       htmlMarkersRef.current = kept;
