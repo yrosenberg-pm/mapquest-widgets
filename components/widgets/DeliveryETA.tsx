@@ -46,6 +46,7 @@ export default function DeliveryETA({
   initialStatus = 'in_transit',
   accentColor = '#6366f1',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -294,6 +295,7 @@ export default function DeliveryETA({
               center={mapCenter}
               zoom={13}
               darkMode={darkMode}
+              mapType={mapType}
               accentColor={accentColor}
               markers={markers}
               height="100%"

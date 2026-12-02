@@ -217,6 +217,7 @@ export function clearAllRouteLayers(map: Map) {
   clearRouteLayers(map);
   removeLayersAndSource(map, 'mq-route-api-');
   removeLayersAndSource(map, 'mq-route-casing-');
+  removeLayersAndSource(map, 'mq-route-ribbon-');
   removeLayersAndSource(map, 'mq-route-seg-');
   removeLayersAndSource(map, 'mq-transit-');
 }
@@ -258,17 +259,27 @@ export function drawColoredLine(
   weight = 5,
   opacity = 0.9,
   dashed = false,
+  opts?: { skipCasing?: boolean; lineCap?: 'butt' | 'round' },
 ) {
   if (latLngs.length < 2) return;
   const sourceId = `${prefix}line`;
   if (!setGeoJsonSource(map, sourceId, lineFeature(latLngsToLineString(latLngs)))) return;
 
-  if (!dashed) {
-    addLineLayer(map, `${prefix}casing`, sourceId, {
-      'line-color': '#ffffff',
-      'line-width': weight + 4,
-      'line-opacity': 0.85,
-    });
+  const lineCap = opts?.lineCap ?? (opts?.skipCasing ? 'butt' : 'round');
+  const layout = { 'line-cap': lineCap, 'line-join': lineCap === 'butt' ? 'round' : 'round' };
+
+  if (!dashed && !opts?.skipCasing) {
+    addLineLayer(
+      map,
+      `${prefix}casing`,
+      sourceId,
+      {
+        'line-color': '#ffffff',
+        'line-width': weight + 4,
+        'line-opacity': 0.85,
+      },
+      layout,
+    );
   }
 
   addLineLayer(
@@ -281,6 +292,24 @@ export function drawColoredLine(
       'line-opacity': opacity,
       ...(dashed ? { 'line-dasharray': [8, 12] } : {}),
     },
-    dashed ? {} : {},
+    layout,
   );
+}
+
+/** One continuous ribbon casing under traffic-colored route segments. */
+export function drawRouteRibbonCasing(map: Map, latLngs: LatLngTuple[], weight = 8) {
+  if (latLngs.length < 2) return;
+  removeLayersAndSource(map, 'mq-route-ribbon-');
+  const sourceId = 'mq-route-ribbon-line';
+  if (!setGeoJsonSource(map, sourceId, lineFeature(latLngsToLineString(latLngs)))) return;
+  addLineLayer(map, 'mq-route-ribbon-shadow', sourceId, {
+    'line-color': '#000000',
+    'line-width': weight + 5,
+    'line-opacity': 0.12,
+  });
+  addLineLayer(map, 'mq-route-ribbon-casing', sourceId, {
+    'line-color': '#ffffff',
+    'line-width': weight + 2,
+    'line-opacity': 0.92,
+  });
 }

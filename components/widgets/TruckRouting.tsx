@@ -16,7 +16,6 @@ import {
   type TruckDirectionsResult,
   type VehicleProfile,
 } from '@/lib/truckRouting/directions';
-import type { TrafficRouteSegment } from '@/lib/truckRouteTrafficSegments';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
@@ -215,17 +214,12 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
   const [showDepartureOptions, setShowDepartureOptions] = useState(false);
   const [useHereRouting, setUseHereRouting] = useState(true); // Default to provider routing for better truck restrictions support
   const [routePolyline, setRoutePolyline] = useState<{ lat: number; lng: number }[] | undefined>(undefined);
-  const [routeTrafficSegments, setRouteTrafficSegments] = useState<TrafficRouteSegment[]>([]);
-
   const applyMapRouteFromDirections = (directions: TruckDirectionsResult) => {
-    const segments = directions.trafficSegments ?? [];
-    setRouteTrafficSegments(segments);
     setRoutePolyline(directions.polyline?.length ? directions.polyline : undefined);
   };
 
   const clearMapRoute = () => {
     setRoutePolyline(undefined);
-    setRouteTrafficSegments([]);
   };
   const [showTruckPois, setShowTruckPois] = useState(true);
   const [truckPois, setTruckPois] = useState<Array<{ lat: number; lng: number; title: string }>>([]);
@@ -906,10 +900,8 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
               clusterMarkers={showTruckPois && truckPois.length > 0}
               clusterRadiusPx={56}
               showRoute={showRouteOnMap}
-              routeSegments={routeTrafficSegments.length > 0 ? routeTrafficSegments : undefined}
-              routePolyline={
-                showRouteOnMap && routeTrafficSegments.length === 0 ? routePolyline : undefined
-              }
+              routePolyline={showRouteOnMap ? routePolyline : undefined}
+              trafficRibbon
               mapType={resolvedMapType}
               lockBasemap={lockRoadBasemap ? 'road' : undefined}
               flyToView={

@@ -20,13 +20,14 @@ export const LAS_VEGAS_FLYOVER_SHOTS: FlyoverShotDefinition[] = [
     cityId: 'las-vegas',
     name: 'Strip orbit',
     durationMs: 32_000,
+    loop: true,
     playback: { cameraEase: 1, bearingEase: 0.1, easeToMs: 48 },
     cam(t) {
       return {
         center: STRIP_ORBIT_PIVOT,
         zoom: 14.92,
         pitch: 49,
-        bearing: lerp(-38, 122, t),
+        bearing: -38 + 160 * t,
       };
     },
   },
@@ -35,10 +36,12 @@ export const LAS_VEGAS_FLYOVER_SHOTS: FlyoverShotDefinition[] = [
     cityId: 'las-vegas',
     name: '360° landmark',
     durationMs: 40_000,
+    loop: true,
     cam(t) {
+      const cycle = t % 1;
       return {
         center: [-115.1745, 36.1126],
-        zoom: 15.65 + 0.3 * Math.sin(PI * t),
+        zoom: 15.65 + 0.3 * Math.sin(PI * cycle),
         pitch: 62,
         bearing: -20 + 360 * t,
       };

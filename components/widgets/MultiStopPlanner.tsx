@@ -10,6 +10,8 @@ import {
   Edit3, CornerDownRight, Waypoints, Calendar
 } from 'lucide-react';
 import { geocode, getMultiStopDirections, reverseGeocode, searchPlaces, optimizeRoute, postRouteMatrixAllToAll } from '@/lib/mapquest';
+import { buildOfficialTrafficSegmentsFromDirectionsResult } from '@/lib/mapquestTrafficFlow';
+import type { TrafficRouteSegment } from '@/lib/truckRouteTrafficSegments';
 import { markerPinColorForIndex, numberedPinIconDataUri } from '@/lib/mapMarkerIcons';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
@@ -90,6 +92,7 @@ interface RouteResult {
   legs: LegInfo[];
   shapePoints?: { lat: number; lng: number }[];
   legIndexes?: number[];
+  trafficSegments?: TrafficRouteSegment[];
 }
 
 function buildLegInfos(validStops: Stop[], apiLegs: { distance?: number; time?: number }[]): LegInfo[] {
@@ -132,12 +135,22 @@ async function fetchRouteForStops(
     }];
   }
 
+  const trafficSegments = buildOfficialTrafficSegmentsFromDirectionsResult({
+    shapePoints: directions.shapePoints,
+    maneuverIndexes: directions.maneuverIndexes,
+    legIndexes: directions.legIndexes,
+    legs: directions.legs,
+    timeSeconds: directions.timeSeconds,
+    realTimeSeconds: directions.realTimeSeconds,
+  });
+
   return {
     totalDistance: directions.distance,
     totalTime: directions.time,
     legs,
     shapePoints: directions.shapePoints,
     legIndexes: directions.legIndexes,
+    trafficSegments,
   };
 }
 
@@ -164,6 +177,7 @@ function listStopSequenceNumber(allStops: Stop[], stop: Stop): number {
 export default function MultiStopPlanner({
   accentColor = '#3B82F6',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -1034,12 +1048,14 @@ export default function MultiStopPlanner({
             center={mapCenter}
             zoom={validStops.length > 0 ? 10 : 4}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={accentColor}
             height="100%"
             markers={markers}
             showRoute={!!routeResult && validStops.length >= 2}
             routePolyline={routePolyline}
             routeLegIndexes={routeResult?.legIndexes}
+            routeSegments={routeResult?.trafficSegments}
             routeStart={mapRouteStart}
             routeEnd={mapRouteEnd}
             waypoints={mapWaypoints}

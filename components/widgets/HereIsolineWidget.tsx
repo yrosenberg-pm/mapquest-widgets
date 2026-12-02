@@ -56,6 +56,7 @@ export default function HereIsolineWidget({
   defaultTimeMinutes = 15,
   accentColor = '#3B82F6',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -263,6 +264,7 @@ export default function HereIsolineWidget({
             center={mapCenter}
             zoom={location ? 11 : (defaultMapZoom ?? 13)}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={accentColor}
             height="100%"
             markers={mapMarkers}

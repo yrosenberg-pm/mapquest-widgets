@@ -22,6 +22,7 @@ import {
   clearRouteLayers,
   DEFAULT_ROUTE_BLUE,
   drawColoredLine,
+  drawRouteRibbonCasing,
   drawRibbonRoute,
   drawSimpleRoutePolyline,
 } from '@/lib/maplibre/routeDraw';
@@ -42,6 +43,12 @@ import {
 import {
   clusterPinMarkerLayout,
 } from '@/lib/clusterMapMarkers';
+import { useGalleryMapBasemap } from '@/lib/gallery/mapBasemapContext';
+import {
+  buildOfficialTrafficSegmentsFromMapQuestRoute,
+  buildRouteTrafficRibbonFromMapQuestFlow,
+  MQ_TRAFFIC_FLOW_COLORS,
+} from '@/lib/mapquestTrafficFlow';
 import { circle } from '@turf/turf';
 import {
   Map as MaplibreMap,
@@ -312,6 +319,8 @@ interface MapQuestMapProps {
   };
   zoomToLocation?: { lat: number; lng: number; zoom?: number; key?: number | string };
   showTraffic?: boolean;
+  /** When true (default), color driving routes from MapQuest Traffic v2 Flow. */
+  trafficRibbon?: boolean;
   highlightedSegment?: number | null;
   stops?: { lat: number; lng: number }[];
   driverPosition?: { lat: number; lng: number };
@@ -339,6 +348,54 @@ function clearMarkers(markers: Marker[]) {
     }
   }
   markers.length = 0;
+}
+
+function markerStableKey(m: MapMarker): string {
+  return [
+    m.lat.toFixed(5),
+    m.lng.toFixed(5),
+    m.iconUrl ?? '',
+    m.iconHtml ? 'html' : '',
+    m.type ?? 'default',
+    m.label ?? '',
+  ].join('|');
+}
+
+function markerPresentationSignature(m: MapMarker): string {
+  return [m.pulse ? 1 : 0, m.zIndexOffset ?? '', m.iconOpacity ?? '', m.color ?? ''].join('|');
+}
+
+/** Hover / emphasis only — do not tear down the marker (avoids route layer flicker). */
+function applyMarkerPresentation(el: HTMLDivElement, marker: MapMarker) {
+  const type = marker.type || 'default';
+  const withPulse = !!marker.pulse;
+  if (marker.iconHtml) {
+    el.className = withPulse
+      ? 'modern-marker modern-marker-crisp pulse-marker'
+      : 'modern-marker modern-marker-crisp';
+  } else if (marker.iconUrl) {
+    el.className = withPulse ? 'modern-marker pulse-marker' : 'modern-marker';
+  } else if (type === 'home') {
+    el.className = 'modern-marker modern-marker-with-shadow pulse-marker';
+  } else {
+    el.className = withPulse
+      ? 'modern-marker modern-marker-with-shadow pulse-marker'
+      : 'modern-marker modern-marker-with-shadow';
+  }
+  const z =
+    typeof marker.zIndexOffset === 'number'
+      ? marker.zIndexOffset
+      : type === 'home'
+        ? 1000
+        : 500;
+  el.style.zIndex = String(z);
+  el.dataset.baseZIndex = String(z);
+  const img = el.querySelector('img');
+  if (img && typeof marker.iconOpacity === 'number') {
+    (img as HTMLImageElement).style.opacity = String(marker.iconOpacity);
+  } else if (img) {
+    (img as HTMLImageElement).style.opacity = '1';
+  }
 }
 
 function createMarkerElement(
@@ -511,12 +568,13 @@ export default function MapQuestMap({
   fitBounds,
   zoomToLocation,
   showTraffic = false,
+  trafficRibbon = true,
   highlightedSegment = null,
   stops = [],
   driverPosition,
   showTruckRestrictions = false,
   skipPolygonFitBounds = false,
-  mapType,
+  mapType: mapTypeProp,
   onMapReady,
   tilesRaggedReveal = false,
   animateRouteReveal = false,
@@ -527,6 +585,8 @@ export default function MapQuestMap({
   lockBasemap,
   hideMapAttribution = false,
 }: MapQuestMapProps) {
+  const galleryMapType = useGalleryMapBasemap();
+  const mapType = mapTypeProp ?? galleryMapType;
   const mapApiKey = resolveMapWidgetApiKey(apiKey);
   const safeMarkers = markers ?? [];
   const safeCircles = circles ?? [];
@@ -553,13 +613,38 @@ export default function MapQuestMap({
   routePolylineRef.current = routePolyline;
   const routeLegIndexesRef = useRef(routeLegIndexes);
   routeLegIndexesRef.current = routeLegIndexes;
-  const routeSegmentsRef = useRef(routeSegments);
-  routeSegmentsRef.current = routeSegments;
+  const [internalFlowSegments, setInternalFlowSegments] = useState<RouteSegment[]>([]);
+  const [directionsRibbonSegments, setDirectionsRibbonSegments] = useState<RouteSegment[]>([]);
+  const [flowRibbonLoading, setFlowRibbonLoading] = useState(false);
+  const [apiRoutePolyline, setApiRoutePolyline] = useState<{ lat: number; lng: number }[]>([]);
+
+  const flowRibbonEnabled =
+    trafficRibbon !== false &&
+    routeType !== 'pedestrian' &&
+    routeType !== 'bicycle' &&
+    !(transitSegments && transitSegments.length > 0);
+
+  const resolvedRoutePolyline = useMemo(() => {
+    if (routePolyline && routePolyline.length >= 2) return routePolyline;
+    if (apiRoutePolyline.length >= 2) return apiRoutePolyline;
+    return undefined;
+  }, [routePolyline, apiRoutePolyline]);
+
+  const activeRouteSegments = useMemo(() => {
+    if (routeSegments && routeSegments.length > 0) return routeSegments;
+    if (directionsRibbonSegments.length > 0) return directionsRibbonSegments;
+    if (flowRibbonEnabled && internalFlowSegments.length > 0) return internalFlowSegments;
+    return undefined;
+  }, [routeSegments, directionsRibbonSegments, internalFlowSegments, flowRibbonEnabled]);
+
+  const routeSegmentsRef = useRef(activeRouteSegments);
+  routeSegmentsRef.current = activeRouteSegments;
   const [mapReady, setMapReady] = useState(false);
   const [basemapEpoch, setBasemapEpoch] = useState(0);
   const vectorBasemap = mapQuestVectorBasemapEnabled();
   const [viewRevision, setViewRevision] = useState(0);
   const basemapTypeRef = useRef<MapQuestTileType>('map');
+  const lastRouteDrawSigRef = useRef('');
   const clusterTooltipRef = useRef<ClusterTooltipController>({
     hideTimer: null,
     card: null,
@@ -584,6 +669,61 @@ export default function MapQuestMap({
       ...(waypoints ?? []).flatMap((w) => [w.lat, w.lng]),
     ].join('|');
   }, [routeStart, routeEnd, waypoints]);
+
+  useEffect(() => {
+    if (routePolyline && routePolyline.length >= 2) {
+      setApiRoutePolyline([]);
+    }
+  }, [routePolyline]);
+
+  useEffect(() => {
+    if (!showRoute) setApiRoutePolyline([]);
+  }, [showRoute, routeLocationKey]);
+
+  useEffect(() => {
+    setDirectionsRibbonSegments([]);
+  }, [routeLocationKey, routePolyline]);
+
+  useEffect(() => {
+    if (!flowRibbonEnabled) {
+      setInternalFlowSegments([]);
+      setFlowRibbonLoading(false);
+      return;
+    }
+    if (routeSegments && routeSegments.length > 0) {
+      setInternalFlowSegments([]);
+      setFlowRibbonLoading(false);
+      return;
+    }
+    if (directionsRibbonSegments.length > 0) {
+      setInternalFlowSegments([]);
+      setFlowRibbonLoading(false);
+      return;
+    }
+    const poly = resolvedRoutePolyline;
+    if (!poly || poly.length < 2) {
+      setInternalFlowSegments([]);
+      setFlowRibbonLoading(false);
+      return;
+    }
+    const ac = new AbortController();
+    setInternalFlowSegments([]);
+    setFlowRibbonLoading(true);
+    void buildRouteTrafficRibbonFromMapQuestFlow(poly, { signal: ac.signal })
+      .then((segs) => {
+        if (!ac.signal.aborted) setInternalFlowSegments(segs);
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) setInternalFlowSegments([]);
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setFlowRibbonLoading(false);
+      });
+    return () => {
+      ac.abort();
+      setFlowRibbonLoading(false);
+    };
+  }, [flowRibbonEnabled, resolvedRoutePolyline, routeSegments, directionsRibbonSegments]);
 
   useEffect(() => {
     injectMapQuestMapStyles();
@@ -826,7 +966,14 @@ export default function MapQuestMap({
         setBasemapEpoch((e) => e + 1);
       });
     } else {
-      window.setTimeout(afterBasemap, 100);
+      window.setTimeout(() => {
+        afterBasemap();
+        try {
+          map.triggerRepaint();
+        } catch {
+          /* ignore */
+        }
+      }, 100);
     }
   }, [darkMode, mapReady, mapType, lockBasemap, mapApiKey, hideMapAttribution, vectorBasemap]);
 
@@ -908,7 +1055,6 @@ export default function MapQuestMap({
       tooltipState.hideTimer = null;
     }
     dismissClusterHover(tooltipState);
-    clearMarkers(htmlMarkersRef.current);
 
     const sortedMarkers = [...safeMarkers].sort((a, b) => {
       const za = a.zIndexOffset ?? 500;
@@ -990,6 +1136,141 @@ export default function MapQuestMap({
       return out;
     })();
 
+  const attachMarkerHandlers = (
+    marker: MapMarker,
+    el: HTMLDivElement,
+    m: Marker,
+    iconAnchor: [number, number],
+    iconSize: [number, number],
+  ) => {
+    if (marker.clusterBreakdownTooltip && !marker.touchTooltipFirst) {
+      el.addEventListener('mouseenter', () => {
+        const state = clusterTooltipRef.current;
+        if (state.hoveredEl && state.hoveredEl !== el) {
+          restoreClusterMarker(state.hoveredEl);
+        }
+        state.hoveredEl = el;
+        raiseClusterMarker(el);
+        requestAnimationFrame(() => {
+          if (clusterTooltipRef.current.hoveredEl !== el) return;
+          showClusterOverlayTooltip(
+            map,
+            clusterTooltipRef.current,
+            marker.clusterBreakdownTooltip!,
+            marker.lat,
+            marker.lng,
+            iconAnchor,
+            iconSize,
+            el,
+          );
+        });
+      });
+      el.addEventListener('mouseleave', () => {
+        const state = clusterTooltipRef.current;
+        if (state.hoveredEl !== el) return;
+        dismissClusterHover(state);
+      });
+    }
+
+    if (marker.onClick) {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (marker.touchTooltipFirst) {
+          if (el.classList.contains('cluster-tooltip-active')) {
+            el.classList.remove('cluster-tooltip-active');
+            dismissClusterHover(clusterTooltipRef.current);
+            marker.onClick!();
+          } else {
+            map.getContainer().querySelectorAll('.cluster-tooltip-active').forEach((node) => {
+              node.classList.remove('cluster-tooltip-active');
+            });
+            el.classList.add('cluster-tooltip-active');
+            clusterTooltipRef.current.hoveredEl = el;
+            raiseClusterMarker(el);
+            if (marker.clusterBreakdownTooltip) {
+              showClusterOverlayTooltip(
+                map,
+                clusterTooltipRef.current,
+                marker.clusterBreakdownTooltip,
+                marker.lat,
+                marker.lng,
+                iconAnchor,
+                iconSize,
+                el,
+              );
+            }
+          }
+          return;
+        }
+        dismissClusterHover(clusterTooltipRef.current);
+        marker.onClick!();
+      });
+    }
+
+    if (marker.onContextMenu) {
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        marker.onContextMenu!(marker.lat, marker.lng, { clientX: e.clientX, clientY: e.clientY });
+      });
+    }
+
+    if (marker.onDragEnd) {
+      m.on('dragend', () => {
+        const ll = m.getLngLat();
+        marker.onDragEnd?.(ll.lat, ll.lng);
+      });
+    }
+  };
+
+    if (!clusterMarkers) {
+      const byKey = new Map<string, MapMarker>();
+      for (const marker of renderMarkers) {
+        if (
+          marker.lat == null ||
+          marker.lng == null ||
+          !Number.isFinite(marker.lat) ||
+          !Number.isFinite(marker.lng)
+        ) {
+          continue;
+        }
+        byKey.set(markerStableKey(marker), marker);
+      }
+
+      const kept: Marker[] = [];
+      for (const mapMarker of htmlMarkersRef.current) {
+        const el = mapMarker.getElement() as HTMLDivElement | undefined;
+        const key = el?.dataset.mqMarkerKey;
+        const spec = key ? byKey.get(key) : undefined;
+        if (!el || !spec) {
+          mapMarker.remove();
+          continue;
+        }
+        const sig = markerPresentationSignature(spec);
+        if (el.dataset.mqMarkerSig !== sig) {
+          applyMarkerPresentation(el, spec);
+          el.dataset.mqMarkerSig = sig;
+        }
+        mapMarker.setLngLat([spec.lng, spec.lat]);
+        byKey.delete(key);
+        kept.push(mapMarker);
+      }
+      htmlMarkersRef.current = kept;
+
+      for (const [key, marker] of byKey) {
+        const { el, iconAnchor } = createMarkerElement(marker, accentColor);
+        el.dataset.mqMarkerKey = key;
+        el.dataset.mqMarkerSig = markerPresentationSignature(marker);
+        const m = addHtmlMarker(map, marker.lat, marker.lng, el, iconAnchor, !!marker.draggable);
+        const iconSize = (marker.iconSize || [28, 28]) as [number, number];
+        attachMarkerHandlers(marker, el, m, iconAnchor, iconSize);
+        htmlMarkersRef.current.push(m);
+      }
+      return;
+    }
+
+    clearMarkers(htmlMarkersRef.current);
+
     for (const marker of renderMarkers) {
       if (
         marker.lat == null ||
@@ -1001,89 +1282,11 @@ export default function MapQuestMap({
       }
 
       const { el, iconAnchor } = createMarkerElement(marker, accentColor);
+      el.dataset.mqMarkerKey = markerStableKey(marker);
+      el.dataset.mqMarkerSig = markerPresentationSignature(marker);
       const m = addHtmlMarker(map, marker.lat, marker.lng, el, iconAnchor, !!marker.draggable);
       const iconSize = (marker.iconSize || [28, 28]) as [number, number];
-
-      if (marker.clusterBreakdownTooltip && !marker.touchTooltipFirst) {
-        const breakdown = marker.clusterBreakdownTooltip;
-        el.addEventListener('mouseenter', () => {
-          const state = clusterTooltipRef.current;
-          if (state.hoveredEl && state.hoveredEl !== el) {
-            restoreClusterMarker(state.hoveredEl);
-          }
-          state.hoveredEl = el;
-          raiseClusterMarker(el);
-          requestAnimationFrame(() => {
-            if (clusterTooltipRef.current.hoveredEl !== el) return;
-            showClusterOverlayTooltip(
-              map,
-              clusterTooltipRef.current,
-              breakdown,
-              marker.lat,
-              marker.lng,
-              iconAnchor,
-              iconSize,
-              el,
-            );
-          });
-        });
-        el.addEventListener('mouseleave', () => {
-          const state = clusterTooltipRef.current;
-          if (state.hoveredEl !== el) return;
-          dismissClusterHover(state);
-        });
-      }
-
-      if (marker.onClick) {
-        el.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (marker.touchTooltipFirst) {
-            if (el.classList.contains('cluster-tooltip-active')) {
-              el.classList.remove('cluster-tooltip-active');
-              dismissClusterHover(clusterTooltipRef.current);
-              marker.onClick!();
-            } else {
-              map.getContainer().querySelectorAll('.cluster-tooltip-active').forEach((node) => {
-                node.classList.remove('cluster-tooltip-active');
-              });
-              el.classList.add('cluster-tooltip-active');
-              clusterTooltipRef.current.hoveredEl = el;
-              raiseClusterMarker(el);
-              if (marker.clusterBreakdownTooltip) {
-                showClusterOverlayTooltip(
-                  map,
-                  clusterTooltipRef.current,
-                  marker.clusterBreakdownTooltip,
-                  marker.lat,
-                  marker.lng,
-                  iconAnchor,
-                  iconSize,
-                  el,
-                );
-              }
-            }
-            return;
-          }
-          dismissClusterHover(clusterTooltipRef.current);
-          marker.onClick!();
-        });
-      }
-
-      if (marker.onContextMenu) {
-        el.addEventListener('contextmenu', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          marker.onContextMenu!(marker.lat, marker.lng, { clientX: e.clientX, clientY: e.clientY });
-        });
-      }
-
-      if (marker.onDragEnd) {
-        m.on('dragend', () => {
-          const ll = m.getLngLat();
-          marker.onDragEnd?.(ll.lat, ll.lng);
-        });
-      }
-
+      attachMarkerHandlers(marker, el, m, iconAnchor, iconSize);
       htmlMarkersRef.current.push(m);
     }
 
@@ -1174,9 +1377,19 @@ export default function MapQuestMap({
         paint: {
           'line-color': ['get', 'stroke'],
           'line-opacity': ['get', 'strokeOpacity'],
-          'line-width': ['get', 'strokeWeight'],
+          'line-width': ['case', ['<=', ['get', 'strokeWeight'], 0], 0, ['get', 'strokeWeight']],
         },
       });
+    } else {
+      map.setPaintProperty('mq-circles-fill', 'fill-color', ['get', 'fill']);
+      map.setPaintProperty('mq-circles-fill', 'fill-opacity', ['get', 'fillOpacity']);
+      map.setPaintProperty('mq-circles-line', 'line-opacity', ['get', 'strokeOpacity']);
+      map.setPaintProperty('mq-circles-line', 'line-width', [
+        'case',
+        ['<=', ['get', 'strokeWeight'], 0],
+        0,
+        ['get', 'strokeWeight'],
+      ]);
     }
   }, [safeCircles, accentColor, mapReady, basemapEpoch]);
 
@@ -1473,7 +1686,7 @@ export default function MapQuestMap({
         const locations = [routeStart, ...(waypoints ?? []), routeEnd];
         const from = `${locations[0].lat},${locations[0].lng}`;
         const toParams = locations.slice(1).map((l) => `to=${l.lat},${l.lng}`).join('&');
-        const url = `/api/mapquest?endpoint=directions&from=${from}&${toParams}&routeType=${routeType}&fullShape=true`;
+        const url = `/api/mapquest?endpoint=directions&from=${from}&${toParams}&routeType=${routeType}&fullShape=true&useTraffic=true`;
         const res = await fetch(url, { signal: abortController.signal });
         const data = await res.json();
         if (abortController.signal.aborted) return;
@@ -1485,25 +1698,39 @@ export default function MapQuestMap({
         if (data?.route?.shape?.shapePoints) {
           const points = data.route.shape.shapePoints;
           const latLngs: LatLngTuple[] = [];
-          for (let i = 0; i < points.length; i += 2) latLngs.push([points[i], points[i + 1]]);
-
-          const isSegmentHighlighted = highlightedSegment !== null;
-          const mainRouteColor = isSegmentHighlighted
-            ? '#9CA3AF'
-            : routeColor || accentColor || DEFAULT_ROUTE_BLUE;
-          const mainRouteOpacity = isSegmentHighlighted ? 0.5 : 0.9;
+          const poly: { lat: number; lng: number }[] = [];
+          for (let i = 0; i < points.length; i += 2) {
+            latLngs.push([points[i], points[i + 1]]);
+            poly.push({ lat: points[i], lng: points[i + 1] });
+          }
 
           removeLayersAndSource(map, 'mq-route-api-');
-          drawRibbonRoute(
-            map,
-            'mq-route-api-',
-            latLngs,
-            mainRouteColor,
-            isSegmentHighlighted ? 4 : 5,
-            mainRouteOpacity,
-          );
+          setApiRoutePolyline(poly);
 
-          if (!isSegmentHighlighted && !fitBounds) {
+          if (flowRibbonEnabled && data.route) {
+            const trafficSegs = buildOfficialTrafficSegmentsFromMapQuestRoute(data.route);
+            setDirectionsRibbonSegments(trafficSegs.length > 0 ? trafficSegs : []);
+          } else {
+            setDirectionsRibbonSegments([]);
+          }
+
+          if (!flowRibbonEnabled) {
+            const isSegmentHighlighted = highlightedSegment !== null;
+            const mainRouteColor = isSegmentHighlighted
+              ? '#9CA3AF'
+              : routeColor || accentColor || DEFAULT_ROUTE_BLUE;
+            const mainRouteOpacity = isSegmentHighlighted ? 0.5 : 0.9;
+            drawRibbonRoute(
+              map,
+              'mq-route-api-',
+              latLngs,
+              mainRouteColor,
+              isSegmentHighlighted ? 4 : 5,
+              mainRouteOpacity,
+            );
+          }
+
+          if (highlightedSegment === null && !fitBounds) {
             safeFitBounds(map, coordsToBounds(latLngs), { padding: 50 });
           }
         }
@@ -1531,6 +1758,7 @@ export default function MapQuestMap({
     fitBounds,
     routePolyline,
     routeSegments,
+    flowRibbonEnabled,
   ]);
 
   useEffect(() => {
@@ -1538,11 +1766,27 @@ export default function MapQuestMap({
     const map = mapRef.current;
 
     if (!showRoute) {
+      lastRouteDrawSigRef.current = '';
       clearAllRouteLayers(map);
       return;
     }
 
-    if (animateRouteReveal && routePolyline && routePolyline.length >= 2) {
+    const displayPolyline = resolvedRoutePolyline;
+    const routeLayerSignature = [
+      showRoute ? 1 : 0,
+      activeRouteSegments?.map((s) => `${s.color}:${s.coords?.length ?? 0}`).join(';') ?? 'none',
+      displayPolyline?.length ?? 0,
+      transitSegments?.length ?? 0,
+      highlightedSegment ?? 'n',
+      flowRibbonLoading ? 1 : 0,
+      animateRouteReveal ? 1 : 0,
+    ].join('|');
+    if (routeLayerSignature === lastRouteDrawSigRef.current) {
+      return;
+    }
+    lastRouteDrawSigRef.current = routeLayerSignature;
+
+    if (animateRouteReveal && displayPolyline && displayPolyline.length >= 2) {
       removeLayersAndSource(map, 'mq-route-api-');
       return;
     }
@@ -1582,17 +1826,30 @@ export default function MapQuestMap({
       return;
     }
 
-    if (routeSegments && routeSegments.length > 0) {
+    if (activeRouteSegments && activeRouteSegments.length > 0) {
       clearAllRouteLayers(map);
       const allLatLngs: LatLngTuple[] = [];
-      routeSegments.forEach((seg) => {
+      activeRouteSegments.forEach((seg) => {
         seg.coords?.forEach((p) => allLatLngs.push([p.lat, p.lng]));
       });
 
-      routeSegments.forEach((seg, i) => {
+      const ribbonLatLngs =
+        displayPolyline && displayPolyline.length >= 2
+          ? displayPolyline
+              .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+              .map((p) => [p.lat, p.lng] as LatLngTuple)
+          : allLatLngs;
+      if (ribbonLatLngs.length >= 2) {
+        drawRouteRibbonCasing(map, ribbonLatLngs, 7);
+      }
+
+      activeRouteSegments.forEach((seg, i) => {
         if (!seg.coords || seg.coords.length < 2) return;
         const latLngs = seg.coords.map((p) => [p.lat, p.lng] as LatLngTuple);
-        drawColoredLine(map, `mq-route-seg-${i}-`, latLngs, seg.color, seg.weight ?? 5, seg.opacity ?? 0.95);
+        drawColoredLine(map, `mq-route-seg-${i}-`, latLngs, seg.color, seg.weight ?? 6, seg.opacity ?? 0.95, false, {
+          skipCasing: true,
+          lineCap: 'butt',
+        });
       });
 
       if (allLatLngs.length > 1 && !suppressRouteAutoFit && !fitBounds) {
@@ -1601,7 +1858,28 @@ export default function MapQuestMap({
       return;
     }
 
-    if (routePolyline && routePolyline.length >= 2) {
+    if (displayPolyline && displayPolyline.length >= 2) {
+      const awaitingFlowRibbon =
+        flowRibbonEnabled &&
+        !(routeSegments && routeSegments.length > 0) &&
+        flowRibbonLoading &&
+        !(activeRouteSegments && activeRouteSegments.length > 0);
+
+      if (awaitingFlowRibbon) {
+        clearAllRouteLayers(map);
+        const latLngs = displayPolyline
+          .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+          .map((p) => [p.lat, p.lng] as LatLngTuple);
+        if (latLngs.length >= 2) {
+          drawSimpleRoutePolyline(map, latLngs, {
+            showTraffic: false,
+            routeColor: MQ_TRAFFIC_FLOW_COLORS.green,
+            accentColor: MQ_TRAFFIC_FLOW_COLORS.green,
+          });
+        }
+        return;
+      }
+
       clearAllRouteLayers(map);
       removeLayersAndSource(map, 'mq-highlight-');
 
@@ -1621,8 +1899,8 @@ export default function MapQuestMap({
       }
 
       const pointsToDraw = showSingleLeg
-        ? slicePolylineByLegIndex(routePolyline, routeLegIndexes!, highlightedSegment!, legCount)
-        : routePolyline;
+        ? slicePolylineByLegIndex(displayPolyline, routeLegIndexes!, highlightedSegment!, legCount)
+        : displayPolyline;
 
       const latLngs = pointsToDraw
         .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
@@ -1653,9 +1931,9 @@ export default function MapQuestMap({
 
     clearAllRouteLayers(map);
   }, [
-    routePolyline,
+    resolvedRoutePolyline,
     routeLegIndexes,
-    routeSegments,
+    activeRouteSegments,
     transitSegments,
     routeColor,
     accentColor,
@@ -1672,19 +1950,23 @@ export default function MapQuestMap({
     fitBounds,
     highlightedSegment,
     safeStops.length,
+    flowRibbonEnabled,
+    flowRibbonLoading,
+    routeSegments,
   ]);
 
   useEffect(() => {
     if (!animateRouteReveal || !mapReady || !mapRef.current) return;
-    if (!showRoute || !routePolyline || routePolyline.length < 2) {
+    const revealPoly = resolvedRoutePolyline;
+    if (!showRoute || !revealPoly || revealPoly.length < 2) {
       if (animateRouteReveal && showRoute) onRouteRevealComplete?.();
       return;
     }
-    if (transitSegments?.length || routeSegments?.length) return;
+    if (transitSegments?.length || activeRouteSegments?.length) return;
 
     const map = mapRef.current;
     clearAllRouteLayers(map);
-    const fullLatLngs = routePolyline.map((p) => [p.lat, p.lng] as LatLngTuple);
+    const fullLatLngs = revealPoly.map((p) => [p.lat, p.lng] as LatLngTuple);
     const durationMs = routeRevealDurationMs;
     const pauseLinearAt = 0.38 + Math.random() * 0.12;
     const pauseMs = jitter(275, 0.35);
@@ -1740,7 +2022,7 @@ export default function MapQuestMap({
     };
   }, [
     animateRouteReveal,
-    routePolyline,
+    resolvedRoutePolyline,
     routeRevealDurationMs,
     mapReady,
     basemapEpoch,
@@ -1748,7 +2030,7 @@ export default function MapQuestMap({
     showTraffic,
     routeColor,
     accentColor,
-    routeSegments,
+    activeRouteSegments,
     transitSegments,
     onRouteLineClick,
     onRouteLineDrag,

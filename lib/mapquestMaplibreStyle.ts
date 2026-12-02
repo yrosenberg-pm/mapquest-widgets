@@ -75,9 +75,8 @@ export function resolveMapQuestBasemapType(opts: {
   if (lockBasemap === 'road') {
     return darkMode ? 'dark' : 'map';
   }
-  if (mapType === 'satellite' || mapType === 'hybrid') {
-    return 'hybrid';
-  }
+  if (mapType === 'hybrid') return 'hybrid';
+  if (mapType === 'satellite') return 'satellite';
   if (mapType === 'dark' || (!mapType && darkMode)) {
     return 'dark';
   }

@@ -27,7 +27,6 @@ import {
   type TruckRouteOptions,
   type TruckRouteLocation,
 } from '@/lib/mapquest';
-import { buildTrafficRouteSegments } from '@/lib/truckRouteTrafficSegments';
 import type { TruckRouteTraceState } from '@/lib/truckRoutePlannerTrace';
 import {
   depotMarkerHtml,
@@ -438,10 +437,6 @@ export default function TruckRoutePlanner({
   const visitOrder = buildVisitOrder(stops.length, route?.locationSequence);
   const shapePolyline = parseTruckShapePoints(route?.shape?.shapePoints);
   const fitBounds = truckRouteBoundingBoxToFitBounds(route?.boundingBox);
-  const trafficRouteSegments = useMemo(() => {
-    if (!route || !useTraffic) return [];
-    return buildTrafficRouteSegments(route);
-  }, [route, useTraffic]);
   const resolvedLocations = route?.locations ?? [];
   const legs = route?.legs ?? [];
 
@@ -1049,16 +1044,10 @@ export default function TruckRoutePlanner({
             darkMode={darkMode}
             accentColor={accentColor}
             markers={markers}
-            routePolyline={
-              trafficRouteSegments.length > 0
-                ? undefined
-                : shapePolyline.length > 0
-                  ? shapePolyline
-                  : undefined
-            }
-            routeSegments={trafficRouteSegments.length > 0 ? trafficRouteSegments : undefined}
+            routePolyline={shapePolyline.length > 0 ? shapePolyline : undefined}
+            trafficRibbon={useTraffic}
             routeColor={ROUTE_LINE_BLUE}
-            showRoute={Boolean(route && (shapePolyline.length > 0 || trafficRouteSegments.length > 0))}
+            showRoute={Boolean(route && shapePolyline.length > 0)}
             showTraffic={false}
             fitBounds={fitBounds}
             interactive

@@ -23,7 +23,9 @@ export type FlyoverShotDefinition = {
   cityId: FlyoverCityId;
   name: string;
   durationMs: number;
-  /** t in 0..1 */
+  /** When true, one `durationMs` cycle repeats until the user stops playback. */
+  loop?: boolean;
+  /** Progress 0–1 per cycle, or unbounded cycle count when `loop` is true. */
   cam: (t: number) => FlyoverCamera;
   playback?: FlyoverShotPlayback;
 };

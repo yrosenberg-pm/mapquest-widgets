@@ -46,6 +46,7 @@ const DEFAULT_LOGO = 'https://upload.wikimedia.org/wikipedia/en/thumb/d/d3/Starb
 
 export default function StarbucksFinder({
   darkMode = false,
+  mapType,
   showBranding = true,
   fontFamily,
   maxResults = 50,
@@ -381,6 +382,7 @@ export default function StarbucksFinder({
             zoom={mapZoom}
             minZoom={12}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={STARBUCKS_GREEN}
             height="100%"
             markers={markers}

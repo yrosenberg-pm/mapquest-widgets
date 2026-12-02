@@ -5,16 +5,19 @@ import { getServerMapQuestApiKey } from '@/lib/mapquestServerKey';
 
 /** Search v4 /place often returns [] for standard developer keys; v2 radius + mqap.ntpois returns POIs. Response normalized to v4-style `{ results }`. */
 const SEARCH_V2_RADIUS = 'https://www.mapquestapi.com/search/v2/radius';
+const SEARCH_V5_PREDICTION = 'https://www.mapquestapi.com/search/v5/prediction';
+const SEARCH_V5_PLACE = 'https://www.mapquestapi.com/search/v5/place';
 
 const ENDPOINTS: Record<string, string> = {
   geocoding: 'https://www.mapquestapi.com/geocoding/v1/address',
   reverse: 'https://www.mapquestapi.com/geocoding/v1/reverse',
-  searchahead: 'https://www.mapquestapi.com/search/v3/prediction',
+  searchahead: SEARCH_V5_PREDICTION,
   search: SEARCH_V2_RADIUS,
   directions: 'https://www.mapquestapi.com/directions/v2/route',
   routematrix: 'https://www.mapquestapi.com/directions/v2/routematrix',
   optimizedroute: 'https://www.mapquestapi.com/directions/v2/optimizedroute',
   traffic: 'https://www.mapquestapi.com/traffic/v2/incidents',
+  trafficflow: 'https://www.mapquestapi.com/traffic/v2/flow',
   // Isoline API (v1): driving / walking / bicycling
   // NOTE: We also accept `endpoint=isoline` (see switch) and select the correct mode below.
   isoline: 'https://www.mapquestapi.com/isolines/v1/driving',
@@ -22,6 +25,94 @@ const ENDPOINTS: Record<string, string> = {
   isoline_walking: 'https://www.mapquestapi.com/isolines/v1/walking',
   isoline_bicycling: 'https://www.mapquestapi.com/isolines/v1/bicycling',
 };
+
+function haversineMiles(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 3959;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function locationFromBoundingBoxParam(boundingBox: string | null): { lat: number; lng: number } | null {
+  if (!boundingBox) return null;
+  const parts = boundingBox.split(',').map((s) => parseFloat(s.trim()));
+  if (parts.length !== 4 || !parts.every(Number.isFinite)) return null;
+  const [south, west, north, east] = parts;
+  return { lat: (south + north) / 2, lng: (west + east) / 2 };
+}
+
+function mapSearchV5PlaceResult(row: any, originLat: number, originLng: number): any {
+  const coords = row.place?.geometry?.coordinates;
+  let lat: number | undefined;
+  let lng: number | undefined;
+  if (Array.isArray(coords) && coords.length >= 2) {
+    lng = Number(coords[0]);
+    lat = Number(coords[1]);
+  }
+  const props = row.place?.properties || {};
+  const sicArr = props.sic;
+  let sic = '';
+  let sicName = '';
+  const sicNameExt = '';
+  if (Array.isArray(sicArr) && sicArr.length > 0) {
+    const s = sicArr[0];
+    const id = String(s?.id || '');
+    sic = id.replace(/^SIC:/i, '').replace(/^sic:/i, '');
+    sicName = String(s?.name || '');
+  }
+  let distance: number | undefined;
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    distance = haversineMiles(originLat, originLng, lat!, lng!);
+  }
+  return {
+    id: row.id,
+    name: row.name || 'Unknown',
+    sic,
+    sicName,
+    sicNameExt,
+    displayString: row.displayString || row.name || 'Unknown',
+    distance,
+    place: row.place,
+  };
+}
+
+async function fetchSearchV5Filtered(
+  apiKey: string,
+  lat: number,
+  lng: number,
+  radiusMiles: number,
+  opts: { q: string | null; category: string | null; limit: number },
+): Promise<any[]> {
+  const radiusM = Math.min(Math.max(radiusMiles, 0.1), 75) * 1609.344;
+  const qTrim = opts.q?.trim() || '';
+  const catTrim = opts.category?.trim() || '';
+  const sort = qTrim ? 'relevance' : 'distance';
+  let url =
+    `${SEARCH_V5_PLACE}?key=${apiKey}` +
+    `&location=${lng},${lat}` +
+    `&sort=${sort}` +
+    `&limit=${Math.min(500, Math.max(1, opts.limit))}` +
+    `&circle=${lng},${lat},${Math.round(radiusM)}`;
+  if (qTrim) {
+    url += `&q=${encodeURIComponent(qTrim)}`;
+  } else if (catTrim) {
+    url += `&category=${encodeURIComponent(catTrim)}`;
+  }
+  const response = await fetch(url);
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`MapQuest Search v5 place error: ${response.status} ${errorText}`);
+  }
+  const data = await response.json();
+  const rows = Array.isArray(data.results) ? data.results : [];
+  const mapped = rows.map((r: any) => mapSearchV5PlaceResult(r, lat, lng));
+  mapped.sort((a: any, b: any) => (a.distance ?? 1e9) - (b.distance ?? 1e9));
+  return mapped.slice(0, opts.limit);
+}
 
 function mapSearchV2ResultToPlaceRow(sr: any): any {
   const f = sr.fields || {};
@@ -198,9 +289,13 @@ export async function GET(request: NextRequest) {
         const location = searchParams.get('location');
         const maxResults = searchParams.get('maxResults') || '5';
         const boundingBox = searchParams.get('boundingBox');
+        const countryCode = searchParams.get('countryCode');
         url = `${ENDPOINTS.geocoding}?key=${apiKey}&location=${encodeURIComponent(location || '')}&maxResults=${maxResults}`;
         if (boundingBox) {
           url += `&boundingBox=${encodeURIComponent(boundingBox)}`;
+        }
+        if (countryCode) {
+          url += `&countryCode=${encodeURIComponent(countryCode)}`;
         }
         break;
       }
@@ -209,9 +304,14 @@ export async function GET(request: NextRequest) {
         const q = searchParams.get('q');
         const limit = searchParams.get('limit') || '6';
         const countryCode = searchParams.get('countryCode');
-        url = `${ENDPOINTS.searchahead}?key=${apiKey}&q=${encodeURIComponent(q || '')}&limit=${limit}&collection=address,adminArea,poi`;
+        const boundingBox = searchParams.get('boundingBox');
+        const loc = locationFromBoundingBoxParam(boundingBox);
+        url = `${ENDPOINTS.searchahead}?key=${apiKey}&q=${encodeURIComponent(q || '')}&limit=${limit}`;
         if (countryCode) {
           url += `&countryCode=${encodeURIComponent(countryCode)}`;
+        }
+        if (loc) {
+          url += `&location=${loc.lng},${loc.lat}`;
         }
         break;
       }
@@ -238,6 +338,32 @@ export async function GET(request: NextRequest) {
         const radiusParam = String(radiusNum);
         const hasFilter =
           (category && category.trim() !== '') || (q && q.trim() !== '');
+
+        if (!rawPool && hasFilter) {
+          try {
+            const v5Results = await fetchSearchV5Filtered(apiKey, latNum, lngNum, radiusNum, {
+              q,
+              category,
+              limit,
+            });
+            console.log('[API] Search v5 place:', {
+              lat: latNum,
+              lng: lngNum,
+              radiusMiles: radiusNum,
+              limit,
+              q,
+              category,
+              count: v5Results.length,
+            });
+            return NextResponse.json(
+              { results: v5Results, pagination: { currentPage: 1 } },
+              { headers: { 'Cache-Control': 'public, max-age=60' } },
+            );
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.error('[API] Search v5 failed, falling back to v2 ntpois:', msg);
+          }
+        }
 
         console.log('[API] Search v2 radius:', {
           lat: latNum,
@@ -415,6 +541,27 @@ export async function GET(request: NextRequest) {
       case 'traffic': {
         const boundingBox = searchParams.get('boundingBox');
         url = `${ENDPOINTS.traffic}?key=${apiKey}&boundingBox=${boundingBox}&filters=incidents,construction`;
+        break;
+      }
+
+      case 'trafficflow': {
+        const mapLat = searchParams.get('mapLat');
+        const mapLng = searchParams.get('mapLng');
+        const mapWidth = searchParams.get('mapWidth') || '400';
+        const mapHeight = searchParams.get('mapHeight') || mapWidth;
+        const mapScale = searchParams.get('mapScale') || '108335';
+        if (!mapLat || !mapLng) {
+          return NextResponse.json({ error: 'mapLat and mapLng are required' }, { status: 400 });
+        }
+        url =
+          `${ENDPOINTS.trafficflow}?key=${apiKey}` +
+          `&outFormat=json&projection=merc` +
+          `&mapLat=${encodeURIComponent(mapLat)}` +
+          `&mapLng=${encodeURIComponent(mapLng)}` +
+          `&mapWidth=${encodeURIComponent(mapWidth)}` +
+          `&mapHeight=${encodeURIComponent(mapHeight)}` +
+          `&mapScale=${encodeURIComponent(mapScale)}` +
+          `&minSeverity=green&maxLines=1000`;
         break;
       }
 

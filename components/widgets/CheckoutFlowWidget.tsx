@@ -283,6 +283,7 @@ function AddressLine1Autocomplete({
 export default function CheckoutFlowWidget({
   accentColor = '#2563eb',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -728,6 +729,7 @@ export default function CheckoutFlowWidget({
                   center={mapCenter}
                   zoom={validation.coords ? 16 : 4}
                   darkMode={darkMode}
+                  mapType={mapType}
                   accentColor={accentColor}
                   markers={markers}
                   height="100%"

@@ -126,6 +126,7 @@ function parkingMarkerSvg(selected: boolean): string {
 export default function ParkingFinder({
   accentColor = '#8B5CF6',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -366,6 +367,7 @@ export default function ParkingFinder({
             center={mapCenter}
             zoom={destCoords ? 15 : 12}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={accentColor}
             height="100%"
             markers={markers}

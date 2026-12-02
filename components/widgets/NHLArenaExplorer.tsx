@@ -70,6 +70,7 @@ export default function NHLArenaExplorer({
   apiKey, 
   accentColor = '#F47A38',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -729,6 +730,7 @@ export default function NHLArenaExplorer({
               center={mapCenter}
               zoom={selectedStadium ? 14 : 4}
               darkMode={darkMode}
+              mapType={mapType}
               markers={mapMarkers}
               height="100%"
               showRoute={!!routeStart && !!selectedStadium && routeType !== 'transit'}

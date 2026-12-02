@@ -82,6 +82,7 @@ export default function RouteEmbedClient() {
         showLegBreakdown={cfg.showLegBreakdown}
         width={cfg.width}
         height={cfg.height}
+        mapType={cfg.mapType}
       />
     </div>
   );

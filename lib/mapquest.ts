@@ -34,7 +34,12 @@ export function getSearchContext(): SearchContext {
 function applySearchContext(params: URLSearchParams, overrides?: SearchContext) {
   const ctx = { ..._searchContext, ...overrides };
   if (ctx.countryCode) {
-    params.set('countryCode', ctx.countryCode.toUpperCase());
+    const codes = ctx.countryCode
+      .split(',')
+      .map((c) => c.trim().toUpperCase())
+      .filter(Boolean)
+      .join(',');
+    if (codes) params.set('countryCode', codes);
   }
   if (ctx.near) {
     const pad = 0.35;
@@ -238,7 +243,7 @@ export async function searchAhead(
     
     const data = await res.json();
     
-    // MapQuest Search API v3 prediction returns data in 'results' array
+    // MapQuest Search API v5 prediction returns data in 'results' array
     // Each result has: name, displayString, place (with geometry and properties)
     if (data.results && Array.isArray(data.results)) {
       return data.results.map((item: any) => {
@@ -281,6 +286,43 @@ export async function searchAhead(
     console.error('Search ahead failed:', err);
     return [];
   }
+}
+
+function geocodeLocationsToSearchAheadRows(locations: any[]): SearchAheadResult[] {
+  return locations
+    .map((loc) => {
+      const lat = loc.latLng?.lat ?? loc.displayLatLng?.lat;
+      const lng = loc.latLng?.lng ?? loc.displayLatLng?.lng;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+      const displayString =
+        [loc.street, loc.adminArea5, loc.adminArea3, loc.postalCode, loc.adminArea1].filter(Boolean).join(', ') ||
+        loc.street ||
+        '';
+      return {
+        name: loc.street || displayString,
+        displayString,
+        lat,
+        lng,
+        street: loc.street,
+        city: loc.adminArea5,
+        state: loc.adminArea3,
+        postalCode: loc.postalCode,
+        country: loc.adminArea1,
+      } as SearchAheadResult;
+    })
+    .filter((row): row is SearchAheadResult => row != null);
+}
+
+/** Autocomplete with geocode fallback when prediction returns no rows (e.g. abbrevs like “Wy”). */
+export async function searchAheadOrGeocode(
+  query: string,
+  limit: number = 6,
+  context?: SearchContext,
+): Promise<SearchAheadResult[]> {
+  const ahead = await searchAhead(query, limit, context);
+  if (ahead.length > 0) return ahead;
+  const locations = await geocodeLocations(query, limit, context);
+  return geocodeLocationsToSearchAheadRows(locations);
 }
 
 // ============ PLACE SEARCH ============
@@ -583,6 +625,7 @@ export async function getMultiStopDirections(
       from: `${locations[0].lat},${locations[0].lng}`,
       routeType,
       useTraffic: 'true',
+      fullShape: 'true',
     });
     for (let i = 1; i < locations.length; i++) {
       params.append('to', `${locations[i].lat},${locations[i].lng}`);

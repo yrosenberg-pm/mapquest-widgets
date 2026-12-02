@@ -192,16 +192,17 @@ export function createFlyoverPlayer(map: MaplibreMap, callbacks: PlayerCallbacks
     const tick = (now: number) => {
       if (cancelled || gen !== generation) return;
       const elapsed = now - t0;
-      let t = elapsed / shot.durationMs;
-      if (t > 1) t = 1;
-      loopProgressT = t;
+      const rawT = elapsed / shot.durationMs;
+      const looping = shot.loop === true;
+      const t = looping ? rawT : Math.min(1, rawT);
+      loopProgressT = looping ? rawT % 1 : t;
       const target = shot.cam(t);
       displayed =
         cameraEase >= 1 && bearingEase >= 1
           ? target
           : smoothFlyoverCamera(displayed, target, cameraEase, bearingEase);
       applyCam(displayed, easeToMs);
-      if (t < 1) {
+      if (looping || t < 1) {
         rafId = window.requestAnimationFrame(tick);
       } else {
         rafId = null;

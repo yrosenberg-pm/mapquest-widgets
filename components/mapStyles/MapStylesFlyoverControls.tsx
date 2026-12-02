@@ -290,7 +290,7 @@ export default function MapStylesFlyoverControls({
             ? `Stop ${shot.name} (shortcut S)`
             : isPaused
               ? `Resume ${shot.name}`
-              : `${shot.name} (${Math.round(shot.durationMs / 1000)}s) · shortcut ${i + 1}`;
+              : `${shot.name} (${shot.loop ? 'loops until stop' : `${Math.round(shot.durationMs / 1000)}s`}) · shortcut ${i + 1}`;
           return (
             <WidgetButton
               key={shot.id}

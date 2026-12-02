@@ -1,8 +1,5 @@
 import { decodeHereFlexiblePolyline } from '@/lib/hereFlexiblePolyline';
-import {
-  buildTrafficRouteSegments,
-  type TrafficRouteSegment,
-} from '@/lib/truckRouteTrafficSegments';
+import type { TrafficRouteSegment } from '@/lib/truckRouteTrafficSegments';
 
 export interface VehicleProfile {
   height: number; // feet
@@ -419,13 +416,6 @@ export async function fetchMapQuestTruckDirections(
     }
   }
 
-  const trafficSegments = buildTrafficRouteSegments({
-    shape: routeData.shape,
-    legs: routeData.legs,
-    time: routeData.time,
-    realTime: routeData.realTime,
-  });
-
   return {
     distance: routeData.distance,
     time: routeData.time / 60,
@@ -439,7 +429,6 @@ export async function fetchMapQuestTruckDirections(
         time: m.time / 60,
       })) || [],
     polyline,
-    trafficSegments: trafficSegments.length > 0 ? trafficSegments : undefined,
   };
 }
 

@@ -50,11 +50,16 @@ import { ZONAR_BRAND, type TruckRouteTraceState } from '@/lib/truckRoutePlannerT
 import { streetViewShellMaxWidthClass } from '@/lib/streetViewLayout';
 import { streetViewBorderRadius } from '@/lib/streetViewRadius';
 import { DEMO_REGIONS, DEFAULT_DEMO_REGION_ID, getDemoRegion, REGION_LOCKED_WIDGETS } from '@/lib/demo/demoRegions';
+import { searchCountryCodesForRegion } from '@/lib/demo/searchCountryBias';
 import { getWidgetLocationProps } from '@/lib/demo/widgetLocationProps';
 import type { DemoMapProps } from '@/lib/demo/mapDefaults';
 import { setSearchContext } from '@/lib/mapquest';
 import { getGalleryMapApiKey } from '@/lib/galleryMapApiKey';
 import { prefetchMapQuestVectorStyles } from '@/lib/mapquestVectorPrefetch';
+import {
+  GalleryMapBasemapProvider,
+  type GalleryMapBasemap,
+} from '@/lib/gallery/mapBasemapContext';
 
 const PUBLIC_MAPQUEST_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 /** Gallery map tiles/styles: server key via proxy when enabled (not exposed in Network). */
@@ -246,6 +251,7 @@ function HomeContent() {
 
   // Customization state
   const [darkMode, setDarkMode] = useState(false);
+  const [galleryMapBasemap, setGalleryMapBasemap] = useState<GalleryMapBasemap>('map');
   const [accentColor, setAccentColor] = useState('#2563eb');
   const [customColor, setCustomColor] = useState('#2563eb');
   const [fontFamily, setFontFamily] = useState('system-ui, -apple-system, sans-serif');
@@ -280,6 +286,10 @@ function HomeContent() {
       if (savedPrefs) {
         const prefs = JSON.parse(savedPrefs);
         if (prefs.darkMode !== undefined) setDarkMode(prefs.darkMode);
+        const basemap = prefs.galleryMapBasemap;
+        if (basemap === 'map' || basemap === 'dark' || basemap === 'satellite' || basemap === 'hybrid') {
+          setGalleryMapBasemap(basemap);
+        }
         if (prefs.fontFamily) setFontFamily(prefs.fontFamily);
         if (prefs.borderRadius) setBorderRadius(prefs.borderRadius);
         if (prefs.brandingMode) {
@@ -316,6 +326,13 @@ function HomeContent() {
     prefetchMapQuestVectorStyles(GALLERY_MAP_API_KEY);
   }, []);
 
+  // MapLibre may not repaint basemap tiles while the customize modal hid the preview.
+  useEffect(() => {
+    if (showSettings && settingsTab === 'theme') return;
+    const id = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    return () => window.cancelAnimationFrame(id);
+  }, [galleryMapBasemap, showSettings, settingsTab]);
+
   // Set widget from URL parameter (takes priority)
   useEffect(() => {
     if (urlWidget && WIDGETS.some(w => w.id === urlWidget)) {
@@ -334,6 +351,7 @@ function HomeContent() {
           borderRadius === ZONAR_BRAND.borderRadius);
       const prefs = {
         darkMode,
+        galleryMapBasemap,
         accentColor: zonarScopedToTruckRoute && accentColor === ZONAR_BRAND.accentColor ? '#2563eb' : accentColor,
         customColor: zonarScopedToTruckRoute && customColor === ZONAR_BRAND.accentColor ? '#2563eb' : customColor,
         fontFamily,
@@ -349,7 +367,7 @@ function HomeContent() {
     } catch (e) {
       console.error('Failed to save preferences:', e);
     }
-  }, [prefsLoaded, darkMode, accentColor, customColor, fontFamily, borderRadius, brandingMode, companyName, companyLogo, demoRegionId, activeWidget, sidebarHidden]);
+  }, [prefsLoaded, darkMode, galleryMapBasemap, accentColor, customColor, fontFamily, borderRadius, brandingMode, companyName, companyLogo, demoRegionId, activeWidget, sidebarHidden]);
 
   // Recompute widget scale to fit the available width (especially useful on iPad/tablet).
   useEffect(() => {
@@ -450,6 +468,7 @@ function HomeContent() {
           showLegBreakdown: true,
           width: 1120,
           height: 820,
+          mapType: 'map' as const,
         };
 
         cfg.theme = darkMode ? 'dark' : 'light';
@@ -501,7 +520,7 @@ function HomeContent() {
         activeWidget === 'isoline-overlap'
           ? 740
           : activeWidget === 'listing-tour'
-            ? 840
+            ? 920
             : activeWidget === 'truck-route-planner'
               ? 920
               : activeWidget === 'map-styles'
@@ -581,7 +600,7 @@ function HomeContent() {
 
   useEffect(() => {
     setSearchContext({
-      countryCode: demoRegion.countryCode,
+      countryCode: searchCountryCodesForRegion(demoRegion),
       near: demoRegion.center,
     });
   }, [demoRegion.countryCode, demoRegion.center]);
@@ -613,6 +632,7 @@ function HomeContent() {
     companyLogo: string | undefined;
   } = {
     apiKey: GALLERY_MAP_API_KEY,
+    mapType: galleryMapBasemap,
     darkMode,
     accentColor,
     fontFamily,
@@ -675,6 +695,7 @@ function HomeContent() {
             borderRadius={borderRadius}
             refreshInterval={120}
             zoom={(loc.zoom as number) ?? demoRegion.zoom}
+            mapType={galleryMapBasemap}
             height={860}
             width={1120}
           />
@@ -705,6 +726,7 @@ function HomeContent() {
             showLegBreakdown={true}
             lineColor="#2563EB"
             lineWeight={4}
+            mapType={galleryMapBasemap}
             defaultMapCenter={demoRegion.center}
             defaultMapZoom={demoRegion.zoom}
           />
@@ -784,6 +806,7 @@ function HomeContent() {
   // Embed mode: show only the widget without header/menu
   if (embedMode) {
     return (
+      <GalleryMapBasemapProvider value={galleryMapBasemap}>
       <div className="min-h-screen flex items-center justify-center bg-gray-100 p-2 md:p-4">
         <div className="w-full flex justify-center" ref={widgetViewportRef}>
           <div
@@ -820,10 +843,12 @@ function HomeContent() {
           </div>
         </div>
       </div>
+      </GalleryMapBasemapProvider>
     );
   }
 
   return (
+    <GalleryMapBasemapProvider value={galleryMapBasemap}>
     <div className="min-h-screen bg-gray-50 flex" style={{ minHeight: '100vh' }}>
       {/* Mobile overlay */}
       {sidebarMobileOpen && (
@@ -1075,7 +1100,7 @@ function HomeContent() {
 
             {/* Widget Display (auto-scales on iPad/tablet to prevent clipping) */}
             <div
-              className={`relative z-10 flex w-full justify-center ${isTruckRouteDemo ? 'px-2' : ''} ${isMapStylesDemo ? 'px-1' : ''} ${showSettings ? 'invisible pointer-events-none' : ''}`}
+              className={`relative z-10 flex w-full justify-center ${isTruckRouteDemo ? 'px-2' : ''} ${isMapStylesDemo ? 'px-1' : ''} ${showSettings && settingsTab !== 'theme' ? 'invisible pointer-events-none' : ''}`}
               aria-hidden={showSettings}
               ref={widgetViewportRef}
             >
@@ -1260,6 +1285,42 @@ function HomeContent() {
                         <p className={`text-sm font-medium ${darkMode ? 'text-white' : 'text-gray-900'}`}>Dark</p>
                       </button>
                     </div>
+
+                    {activeWidget !== 'map-styles' ? (
+                      <div className={`mt-6 pt-6 border-t ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
+                        <h3 className={`font-medium mb-3 ${darkMode ? 'text-white' : 'text-gray-900'}`}>Map basemap</h3>
+                        <p className={`text-xs mb-3 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                          {activeWidget === 'custom-route'
+                            ? 'Updates the Custom Route map (and Route options stay in sync).'
+                            : 'Road, dark, satellite, or hybrid tiles behind map widgets.'}
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(
+                            [
+                              { id: 'map' as const, label: 'Road' },
+                              { id: 'dark' as const, label: 'Dark' },
+                              { id: 'satellite' as const, label: 'Satellite' },
+                              { id: 'hybrid' as const, label: 'Hybrid' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setGalleryMapBasemap(opt.id)}
+                              className={`px-3 py-2.5 rounded-lg border-2 text-sm font-medium transition-all ${
+                                galleryMapBasemap === opt.id
+                                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-500/10'
+                                  : darkMode
+                                    ? 'border-gray-700 bg-gray-800 text-gray-200 hover:border-gray-600'
+                                    : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className={`mt-6 pt-6 border-t ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
                       <h3 className={`font-medium mb-3 ${darkMode ? 'text-white' : 'text-gray-900'}`}>Internal Widgets</h3>
@@ -1660,6 +1721,7 @@ function HomeContent() {
         </div>
       )}
     </div>
+    </GalleryMapBasemapProvider>
   );
 }
 

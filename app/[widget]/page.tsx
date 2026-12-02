@@ -11,6 +11,7 @@ import {
 import { useMapStylesFlyoverBridge } from '@/lib/mapStyles/useMapStylesFlyoverBridge';
 import { Loader2 } from 'lucide-react';
 import { setApiKey, setSearchContext } from '@/lib/mapquest';
+import { searchCountryCodesForRegion } from '@/lib/demo/searchCountryBias';
 import { streetViewShellMaxWidthClass } from '@/lib/streetViewLayout';
 import { streetViewBorderRadius } from '@/lib/streetViewRadius';
 import { DEFAULT_DEMO_REGION_ID, DEMO_REGIONS, getDemoRegion } from '@/lib/demo/demoRegions';
@@ -177,7 +178,7 @@ export default function WidgetPage() {
   useEffect(() => {
     const region = getDemoRegion(demoRegionId);
     setSearchContext({
-      countryCode: region.countryCode,
+      countryCode: searchCountryCodesForRegion(region),
       near: region.center,
     });
   }, [demoRegionId]);

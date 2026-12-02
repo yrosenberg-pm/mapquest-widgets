@@ -126,6 +126,7 @@ function fmtSqMi(areaSqMi: number) {
 export default function IsolineOverlapWidget({
   accentColor = '#2563eb',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -540,6 +541,7 @@ export default function IsolineOverlapWidget({
             center={mapCenter}
             zoom={locations.some((l) => l.lat != null && l.lng != null) ? 11 : 4}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={accentColor}
             height="100%"
             markers={markers}

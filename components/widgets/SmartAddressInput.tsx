@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { MapPin, Loader2, Check, X } from 'lucide-react';
-import { searchAhead, geocode } from '@/lib/mapquest';
+import { searchAheadOrGeocode, geocode } from '@/lib/mapquest';
 
 interface AddressResult {
   displayString: string;
@@ -91,7 +91,7 @@ export default function SmartAddressInput({
       setLoading(true);
       try {
         console.log('[SmartAddressInput] Searching for:', query);
-        const results = await searchAhead(query, 6);
+        const results = await searchAheadOrGeocode(query, 6);
         console.log('[SmartAddressInput] Results:', results);
         setSuggestions(results);
         

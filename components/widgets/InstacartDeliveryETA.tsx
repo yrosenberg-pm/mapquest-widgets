@@ -88,6 +88,7 @@ export default function InstacartDeliveryETA({
   storeName = 'Whole Foods Market',
   orderItems = DEFAULT_ITEMS,
   darkMode = false,
+  mapType,
   showBranding = true,
   fontFamily,
   simulateMovement = true,
@@ -408,6 +409,7 @@ export default function InstacartDeliveryETA({
               center={mapCenter}
               zoom={14}
               darkMode={darkMode}
+              mapType={mapType}
               accentColor={INSTACART_GREEN}
               markers={markers}
               height="100%"

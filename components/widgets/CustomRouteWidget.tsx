@@ -1,9 +1,20 @@
 // components/widgets/CustomRouteWidget.tsx
 'use client';
 
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { ArrowDown, ArrowUp, Loader2, Plus, RefreshCw, Trash2, ChevronDown, ChevronUp, Route } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
+  Route,
+} from 'lucide-react';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import AddressAutocomplete from '../AddressAutocomplete';
@@ -212,6 +223,8 @@ export interface RouteWidgetProps {
   onBuilderConfigChange?: (config: RouteEmbedConfig) => void;
   defaultMapCenter?: { lat: number; lng: number };
   defaultMapZoom?: number;
+  /** MapQuest basemap: road, dark, satellite, or hybrid (embed + builder). */
+  mapType?: 'map' | 'dark' | 'satellite' | 'hybrid';
 }
 
 type DirectionsRoute = {
@@ -238,6 +251,17 @@ type DirectionsResponse = { route?: DirectionsRoute; info?: any };
 
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
+}
+
+const MAP_BASEMAP_OPTIONS = [
+  { value: 'map' as const, label: 'Road' },
+  { value: 'dark' as const, label: 'Dark' },
+  { value: 'satellite' as const, label: 'Satellite' },
+  { value: 'hybrid' as const, label: 'Hybrid' },
+];
+
+function mapBasemapLabel(value: string) {
+  return MAP_BASEMAP_OPTIONS.find((o) => o.value === value)?.label ?? 'Road';
 }
 
 function fmtTime(seconds?: number, formattedTime?: string) {
@@ -376,6 +400,7 @@ export type RouteEmbedConfig = {
   showLegBreakdown?: boolean;
   width?: number;
   height?: number;
+  mapType?: RouteWidgetProps['mapType'];
 };
 
 type BuilderState = {
@@ -391,6 +416,7 @@ type BuilderState = {
   showWaypoints: boolean;
   showManeuvers: boolean;
   showLegBreakdown: boolean;
+  mapType: NonNullable<RouteWidgetProps['mapType']>;
 };
 
 type BuilderAction =
@@ -457,6 +483,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
     mode = 'viewer',
     onBuilderConfigChange,
     defaultMapCenter,
+    mapType: mapTypeProp,
   } = props;
 
   const emptyMapCenter = defaultMapCenter ?? { lat: 34.0522, lng: -118.2437 };
@@ -493,6 +520,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
     showWaypoints,
     showManeuvers,
     showLegBreakdown,
+    mapType: mapTypeProp ?? 'map',
   } satisfies BuilderState);
 
   // Keep builder in sync if parent updates initial props (rare, but avoids stale state).
@@ -520,6 +548,12 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
     dispatch({ type: 'set', key: 'description', value: description });
   }, [isBuilder, waypoints, title, description]);
 
+  // Gallery Customize → Theme basemap drives the builder map unless changed in Route options.
+  useEffect(() => {
+    if (!isBuilder || !mapTypeProp) return;
+    dispatch({ type: 'set', key: 'mapType', value: mapTypeProp });
+  }, [isBuilder, mapTypeProp]);
+
   const effective = isBuilder
     ? {
         // Build the actual route locations as [start, ...stops, end] once start/end are set.
@@ -541,6 +575,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
         showWaypoints: builder.showWaypoints,
         showManeuvers: builder.showManeuvers,
         showLegBreakdown: builder.showLegBreakdown,
+        mapType: builder.mapType,
       }
     : {
         waypoints,
@@ -554,6 +589,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
         showWaypoints,
         showManeuvers,
         showLegBreakdown,
+        mapType: mapTypeProp ?? 'map',
       };
 
   const [routeResp, setRouteResp] = useState<DirectionsResponse | null>(null);
@@ -624,6 +660,21 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
 
   const [maneuversOpen, setManeuversOpen] = useState(false);
   const [openLegs, setOpenLegs] = useState<Record<number, boolean>>({});
+
+  const flipStartAndEnd = useCallback(() => {
+    setStartQuery(endQuery);
+    setEndQuery(startQuery);
+    setStartLL(endLL);
+    setEndLL(startLL);
+    setLastPreviewKey('');
+  }, [startQuery, endQuery, startLL, endLL]);
+
+  const canSwapStartEnd = !!(
+    startLL ||
+    endLL ||
+    startQuery.trim() ||
+    endQuery.trim()
+  );
 
   const doPreview = async () => {
     setError(null);
@@ -722,6 +773,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
       showLegBreakdown: effective.showLegBreakdown,
       width,
       height,
+      mapType: effective.mapType,
     };
     const nextEmitKey = JSON.stringify({
       apiKey: cfg.apiKey,
@@ -746,6 +798,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
       showLegBreakdown: cfg.showLegBreakdown !== false,
       width: cfg.width || 0,
       height: cfg.height || 0,
+      mapType: cfg.mapType || 'map',
     });
     if (lastEmittedConfigKeyRef.current === nextEmitKey) return;
     lastEmittedConfigKeyRef.current = nextEmitKey;
@@ -924,6 +977,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
             showRoute={!!routePoints.length}
             fitBounds={fitBounds}
             interactive={true}
+            mapType={effective.mapType}
           />
         </div>
 
@@ -1140,6 +1194,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
               showRoute={!!routePoints.length}
               fitBounds={fitBounds}
               interactive={true}
+              mapType={effective.mapType}
               onRightClick={(lat, lng, meta) => {
                 // Right-click opens a tiny dialog. This keeps the interaction explicit and avoids accidental waypoint creation.
                 if (!isBuilder) return;
@@ -1188,7 +1243,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
             <div className="prism-panel p-3">
               <CollapsibleSection
                 title="Route options"
-                summary={`${builder.routeType} · ${builder.unit === 'm' ? 'miles' : 'km'} · ${builder.markerStyle}`}
+                summary={`${builder.routeType} · ${builder.unit === 'm' ? 'miles' : 'km'} · ${mapBasemapLabel(builder.mapType)}`}
                 open={routeOptionsOpen}
                 defaultOpen={false}
                 onOpenChange={setRouteOptionsOpen}
@@ -1300,12 +1355,51 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
                       aria-label="Line color"
                     />
                   </div>
+                  <div>
+                    <div className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>Map style</div>
+                    <select
+                      value={builder.mapType}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'set',
+                          key: 'mapType',
+                          value: e.target.value as BuilderState['mapType'],
+                        })
+                      }
+                      className="w-full mt-1 rounded-lg border px-3 py-2 text-sm"
+                      style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-main)' }}
+                    >
+                      {MAP_BASEMAP_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </CollapsibleSection>
             </div>
 
             <div className="prism-panel p-3">
-              <div className="text-xs font-semibold" style={{ color: 'var(--text-main)' }}>Start / End</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-main)' }}>Start / End</div>
+                <button
+                  type="button"
+                  onClick={flipStartAndEnd}
+                  disabled={!canSwapStartEnd}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold shadow-sm transition-colors hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none"
+                  style={{
+                    borderColor: canSwapStartEnd ? accentColor : 'var(--border-subtle)',
+                    background: canSwapStartEnd ? `${accentColor}14` : 'var(--bg-input)',
+                    color: canSwapStartEnd ? accentColor : 'var(--text-muted)',
+                  }}
+                  aria-label="Swap start and end"
+                  title="Swap start and end"
+                >
+                  <ArrowUpDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Swap
+                </button>
+              </div>
               <div className="mt-2 space-y-2">
                 <div
                   className="rounded-xl flex items-center gap-2.5"

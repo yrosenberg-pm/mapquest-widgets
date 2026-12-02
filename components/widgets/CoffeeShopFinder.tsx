@@ -53,6 +53,7 @@ function coffeePinIconDataUri(accent: string): string {
 export default function CoffeeShopFinder({
   accentColor = DEFAULT_ACCENT,
   darkMode = false,
+  mapType,
   showBranding = true,
   fontFamily,
   maxResults = 50,
@@ -360,6 +361,7 @@ export default function CoffeeShopFinder({
             zoom={mapZoom}
             minZoom={12}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={accentColor}
             height="100%"
             markers={markers}

@@ -146,6 +146,7 @@ const BIKE_ICON_SVG = `data:image/svg+xml,${encodeURIComponent(`
 
 export default function CitiBikeFinder({
   darkMode = false,
+  mapType,
   showBranding = true,
   fontFamily,
   defaultLocation = { lat: 40.7580, lng: -73.9855 }, // Midtown Manhattan
@@ -370,6 +371,7 @@ export default function CitiBikeFinder({
             zoom={15}
             minZoom={13}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={CITIBIKE_BLUE}
             height="100%"
             markers={markers}

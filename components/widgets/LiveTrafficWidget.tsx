@@ -5,11 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, MapPin, RefreshCw, Route, X, Search, Navigation2, Milestone, Layers } from 'lucide-react';
 import WidgetHeader from './WidgetHeader';
 import * as turf from '@turf/turf';
+import { fetchMapQuestFlowPolylinesForBounds } from '@/lib/mapquestTrafficFlow';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import AddressAutocomplete from '../AddressAutocomplete';
 import { reverseGeocode, geocode, searchAhead } from '@/lib/mapquest';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
+import type { DemoGalleryMapType } from '@/lib/demo/mapDefaults';
 
 export interface TrafficWidgetProps {
   apiKey: string;
@@ -25,6 +27,7 @@ export interface TrafficWidgetProps {
   accentColor?: string;
   fontFamily?: string;
   borderRadius?: string;
+  mapType?: DemoGalleryMapType;
 }
 
 type Severity = 1 | 2 | 3 | 4;
@@ -59,17 +62,18 @@ const DEFAULT_FILTERS: TrafficWidgetProps['incidentFilters'] = ['construction', 
 const MAX_NEARBY_REVERSE_GEO_ITEMS = 120;
 const NEARBY_REVERSE_BATCH = 5;
 
-const ZOOM_CROSSOVER = 12;
-/** Skip HERE flow below this zoom — huge bboxes are slow and overload the map. */
-const HERE_FLOW_MIN_ZOOM = 10;
+/** Below this zoom: incident-density heatmap. At/above: MapQuest road-by-road flow lines. */
+const ZOOM_CROSSOVER = 13;
+/** Road-level flow overlay only at/above crossover (heatmap handles wider views). */
+const HERE_FLOW_MIN_ZOOM = ZOOM_CROSSOVER;
 /** Zoom threshold: include functional class 3 (major roads beyond motorway/trunk). */
 const HERE_FLOW_FULL_CLASSES_ZOOM = 12;
 
 const severityMeta: Record<Severity, { label: string; dot: string }> = {
-  4: { label: 'Critical', dot: 'bg-rose-400/80' },
-  3: { label: 'Major', dot: 'bg-amber-500/80' },
-  2: { label: 'Minor', dot: 'bg-stone-400/90' },
-  1: { label: 'Low', dot: 'bg-slate-400/90' },
+  4: { label: 'Critical', dot: 'bg-red-500/85' },
+  3: { label: 'Major', dot: 'bg-orange-400/85' },
+  2: { label: 'Minor', dot: 'bg-amber-500/85' },
+  1: { label: 'Low', dot: 'bg-yellow-400/80' },
 };
 
 function severityChipClass(sev: Severity, isDark: boolean) {
@@ -409,11 +413,18 @@ function trafficColorFromFlowRatio(ratio: number): string {
   return TRAFFIC_FLOW.smooth;
 }
 
-function kindToMarkerColor(kind: IncidentKind) {
-  // Bright, distinct palette — intentionally not the old purple / amber / sky-cyan trio.
-  if (kind === 'closure') return '#F43F5E'; // rose
-  if (kind === 'construction') return '#10B981'; // emerald
-  return '#6366F1'; // indigo (general traffic / incidents)
+/**
+ * Incident icon fills — one warm red/orange family; **kind** picks the hue (not severity).
+ * Severity stays on chips, fog size, and marker scale.
+ */
+const INCIDENT_KIND_COLORS: Record<IncidentKind, string> = {
+  closure: '#b91c1c', // deep red — road closed
+  construction: '#c2410c', // burnt orange — work zones
+  traffic: '#e11d48', // rose — congestion, crashes, events
+};
+
+function kindMarkerColor(kind: IncidentKind): string {
+  return INCIDENT_KIND_COLORS[kind];
 }
 
 function congestionColorFromSpeedMph(mph: number) {
@@ -428,35 +439,132 @@ function congestionColorFromSpeedMph(mph: number) {
 
 // --------------- Incident density heatmap grid (zoomed-out view) ---------------
 
-const TRAFFIC_GRID_CELL_DEG = 0.008; // ~0.55 mi per cell
+/** Fixed bin size for zoomed-out fog (stable while panning/zooming — avoids grid jumping). */
+const TRAFFIC_FOG_CELL_DEG = 0.022;
+const METERS_PER_DEG_LAT = 111_320;
 
-const TRAFFIC_GRID_COLORS = [
-  { min: 1, max: 2, fill: TRAFFIC_FLOW.smooth, opacity: 0.18 },
-  { min: 3, max: 5, fill: TRAFFIC_FLOW.light, opacity: 0.21 },
-  { min: 6, max: 10, fill: TRAFFIC_FLOW.moderate, opacity: 0.24 },
-  { min: 11, max: 20, fill: TRAFFIC_FLOW.heavy, opacity: 0.27 },
-  { min: 21, max: Infinity, fill: TRAFFIC_FLOW.severe, opacity: 0.30 },
-];
+/** Zoomed-out hotspot blobs — red family only (darker = worse). */
+const TRAFFIC_HOTSPOT = {
+  critical: { fill: '#7f1d1d', halo: '#b91c1c', glow: '#dc2626' },
+  major: { fill: '#991b1b', halo: '#dc2626', glow: '#ef4444' },
+  minor: { fill: '#b91c1c', halo: '#ef4444', glow: '#f87171' },
+  light: { fill: '#dc2626', halo: '#f87171', glow: '#fca5a5' },
+} as const;
 
-function gridColorForCount(count: number) {
-  for (const g of TRAFFIC_GRID_COLORS) {
-    if (count >= g.min && count <= g.max) return g;
-  }
-  return TRAFFIC_GRID_COLORS[TRAFFIC_GRID_COLORS.length - 1];
-}
+type TrafficFogCell = {
+  count: number;
+  maxSeverity: Severity;
+  incidentCount: number;
+  rowLat: number;
+  colLng: number;
+};
 
-function buildIncidentGrid(incidents: NormalizedIncident[]) {
-  const cells = new Map<string, { count: number; rowLat: number; colLng: number }>();
+function buildIncidentGrid(incidents: NormalizedIncident[], cellDeg: number): TrafficFogCell[] {
+  const cells = new Map<string, TrafficFogCell>();
   for (const inc of incidents) {
-    const row = Math.floor(inc.lat / TRAFFIC_GRID_CELL_DEG);
-    const col = Math.floor(inc.lng / TRAFFIC_GRID_CELL_DEG);
+    const row = Math.floor(inc.lat / cellDeg);
+    const col = Math.floor(inc.lng / cellDeg);
     const key = `${row}:${col}`;
     if (!cells.has(key)) {
-      cells.set(key, { count: 0, rowLat: row * TRAFFIC_GRID_CELL_DEG, colLng: col * TRAFFIC_GRID_CELL_DEG });
+      cells.set(key, { count: 0, maxSeverity: 1, incidentCount: 0, rowLat: row * cellDeg, colLng: col * cellDeg });
     }
-    cells.get(key)!.count++;
+    const cell = cells.get(key)!;
+    cell.count += inc.severity;
+    cell.incidentCount += 1;
+    cell.maxSeverity = Math.max(cell.maxSeverity, inc.severity) as Severity;
   }
   return [...cells.values()];
+}
+
+/** Fog only where incidents matter — skip “all clear” green bins. */
+function shouldShowTrafficFog(cell: TrafficFogCell): boolean {
+  if (cell.maxSeverity >= 3) return true;
+  if (cell.count >= 4) return true;
+  return false;
+}
+
+function fogStressRank(cell: TrafficFogCell): number {
+  return cell.maxSeverity * 100 + cell.count + cell.incidentCount * 8;
+}
+
+type TrafficFogVisual = {
+  fill: string;
+  haloFill: string;
+  opacity: number;
+  haloOpacity: number;
+  radiusM: number;
+  coreRadiusM: number;
+  coreOpacity: number;
+};
+
+function fogVisualForCell(cell: TrafficFogCell, cellDeg: number): TrafficFogVisual {
+  const base = cellDeg * METERS_PER_DEG_LAT * 0.52;
+  const { maxSeverity: maxS, incidentCount: n } = cell;
+
+  const palette =
+    maxS >= 4
+      ? TRAFFIC_HOTSPOT.critical
+      : maxS === 3
+        ? TRAFFIC_HOTSPOT.major
+        : maxS === 2
+          ? TRAFFIC_HOTSPOT.minor
+          : TRAFFIC_HOTSPOT.light;
+
+  const fill = palette.fill;
+  const haloFill = palette.glow;
+
+  /** Wide spread so critical cells dominate the map at a glance. */
+  let radiusScale: number;
+  let opacity: number;
+  let coreScale: number;
+  let coreOpacity: number;
+
+  if (maxS >= 4) {
+    radiusScale = 2.75 + Math.min(1.1, n * 0.18);
+    opacity = 0.46 + Math.min(0.16, n * 0.04);
+    coreScale = 0.48;
+    coreOpacity = 0.68;
+  } else if (maxS === 3) {
+    radiusScale = 1.72 + Math.min(0.72, n * 0.12);
+    opacity = 0.38 + Math.min(0.12, n * 0.03);
+    coreScale = 0.44;
+    coreOpacity = 0.56;
+  } else if (maxS === 2) {
+    radiusScale = 1.05 + Math.min(0.45, n * 0.08);
+    opacity = 0.3 + Math.min(0.08, n * 0.025);
+    coreScale = 0.4;
+    coreOpacity = 0.46;
+  } else {
+    radiusScale = 0.58 + Math.min(0.32, n * 0.06);
+    opacity = 0.24 + Math.min(0.06, n * 0.02);
+    coreScale = 0.36;
+    coreOpacity = 0.38;
+  }
+
+  const haloOpacity = opacity * 0.52;
+  const radiusM = base * radiusScale;
+
+  return {
+    fill,
+    haloFill,
+    opacity,
+    haloOpacity,
+    radiusM,
+    coreRadiusM: radiusM * coreScale,
+    coreOpacity,
+  };
+}
+
+/** Match default map pins (~36px); spread by severity without shrinking below readable size. */
+function severityMarkerIconSize(severity: Severity, isSelected: boolean): [number, number] {
+  const selectBump = isSelected ? 4 : 0;
+  let base: number;
+  if (severity >= 4) base = 46;
+  else if (severity === 3) base = 40;
+  else if (severity === 2) base = 36;
+  else base = 32;
+  const px = base + selectBump;
+  return [px, px];
 }
 
 // --------------- HERE Traffic Flow color from km/h ---------------
@@ -622,10 +730,6 @@ async function fetchRoutePolyline(opts: {
     throw new Error('Route shape missing');
   }
 
-  const maneuvers: any[] = route?.legs?.[0]?.maneuvers || [];
-  const maneuverIndexes: number[] = Array.isArray(route?.shape?.maneuverIndexes) ? route.shape.maneuverIndexes : [];
-  const pointPairs = Math.floor(shapePoints.length / 2);
-
   const polyline: { lat: number; lng: number }[] = [];
   for (let i = 0; i < shapePoints.length - 1; i += 2) {
     const lat = Number(shapePoints[i]);
@@ -634,52 +738,6 @@ async function fetchRoutePolyline(opts: {
     polyline.push({ lat, lng });
   }
   if (polyline.length < 2) throw new Error('Invalid route shape');
-
-  const segments: { coords: { lat: number; lng: number }[]; color: string; speedMph: number }[] = [];
-  if (maneuvers.length > 0 && maneuverIndexes.length === maneuvers.length && pointPairs > 1) {
-    for (let i = 0; i < maneuvers.length; i++) {
-      const startPt = Math.max(0, Math.min(pointPairs - 1, Number(maneuverIndexes[i]) || 0));
-      const endPt = i === maneuvers.length - 1
-        ? pointPairs - 1
-        : Math.max(startPt + 1, Math.min(pointPairs - 1, Number(maneuverIndexes[i + 1]) || startPt + 1));
-
-      const coords: { lat: number; lng: number }[] = [];
-      for (let p = startPt; p <= endPt; p++) {
-        const lat = Number(shapePoints[p * 2]);
-        const lng = Number(shapePoints[p * 2 + 1]);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-        coords.push({ lat, lng });
-      }
-      if (coords.length < 2) continue;
-
-      const distMi = Number(maneuvers[i]?.distance);
-      const timeS = Number(maneuvers[i]?.time);
-      const mph = (Number.isFinite(distMi) && Number.isFinite(timeS) && timeS > 0) ? (distMi / (timeS / 3600)) : NaN;
-      segments.push({ coords, speedMph: mph, color: congestionColorFromSpeedMph(mph) });
-    }
-  }
-
-  // Overlap segment endpoints a bit so rounded caps visually blend into a continuous line.
-  // This reduces hard seams between colors.
-  if (segments.length > 1) {
-    const overlapped = segments.map((s) => ({ ...s, coords: [...s.coords] }));
-    for (let i = 0; i < overlapped.length; i++) {
-      const prev = overlapped[i - 1];
-      const cur = overlapped[i];
-      const next = overlapped[i + 1];
-      if (prev?.coords?.length) {
-        const p = prev.coords[prev.coords.length - 1];
-        if (p) cur.coords.unshift(p);
-      }
-      if (next?.coords?.length) {
-        const p = next.coords[0];
-        if (p) cur.coords.push(p);
-      }
-    }
-    // Replace while keeping order.
-    segments.length = 0;
-    segments.push(...overlapped);
-  }
 
   let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
   for (const p of polyline) {
@@ -691,7 +749,7 @@ async function fetchRoutePolyline(opts: {
 
   return {
     polyline,
-    segments,
+    segments: [],
     routeTimeMinutes,
     routeRealTimeMinutes,
     routeDelayMinutes,
@@ -712,6 +770,7 @@ export default function LiveTrafficWidget({
   accentColor = '#2563eb',
   fontFamily,
   borderRadius = '1rem',
+  mapType,
 }: TrafficWidgetProps) {
   const z = clamp(Math.round(zoom), 1, 18);
   const refreshMs = Math.max(15, Math.round(refreshInterval)) * 1000;
@@ -729,7 +788,7 @@ export default function LiveTrafficWidget({
   const [flowPolylines, setFlowPolylines] = useState<
     { coords: { lat: number; lng: number }[]; color: string; weight: number }[]
   >([]);
-  /** True while a HERE flow request is in flight — polylines stay cleared until it completes. */
+  /** True while a MapQuest flow request is in flight (keep prior lines visible while refreshing). */
   const [flowLoading, setFlowLoading] = useState(false);
 
   // Area mode center can be changed by the user (starting location).
@@ -789,7 +848,7 @@ export default function LiveTrafficWidget({
     return counts;
   }, [incidents]);
 
-  // (heatmap grid removed — zoomed-out view just shows a clean map)
+  const showRoadFlowDetail = currentZoom >= ZOOM_CROSSOVER;
 
   // Default bbox (2.5 mi) used only for the initial search; after that viewport bbox takes over.
   const defaultBbox = useMemo(() => bboxFromRadiusMiles(areaCenter, 2.5), [areaCenter]);
@@ -818,7 +877,7 @@ export default function LiveTrafficWidget({
 
   const selectedMapMarker = useMemo(() => {
     if (!selectedIncident) return [];
-    const markerColor = kindToMarkerColor(selectedIncident.kind);
+    const markerColor = kindMarkerColor(selectedIncident.kind);
     return [
       {
         lat: selectedIncident.lat,
@@ -830,7 +889,7 @@ export default function LiveTrafficWidget({
         iconUrl: incidentIconDataUri(selectedIncident.kind, markerColor),
         iconCircular: false,
         clusterable: false,
-        iconSize: [32, 32] as [number, number],
+        iconSize: severityMarkerIconSize(selectedIncident.severity, true),
       },
     ];
   }, [selectedIncident]);
@@ -839,10 +898,8 @@ export default function LiveTrafficWidget({
     const base = mode === 'route' ? routeFilteredIncidents : incidents;
     const filtered = base.filter((i) => severityFilter.has(i.severity));
 
-    // Area mode can be very dense; keep a safety cap there. Route corridor should show all events.
-    const visible = mode === 'area' ? filtered.slice(0, 250) : filtered;
-    return visible.map((i) => {
-      const c = kindToMarkerColor(i.kind);
+    return filtered.map((i) => {
+      const c = kindMarkerColor(i.kind);
       const isSelected = i.id === selectedId;
       return {
         lat: i.lat,
@@ -853,8 +910,8 @@ export default function LiveTrafficWidget({
         zIndexOffset: isSelected ? 10000 : i.severity * 100,
         iconUrl: incidentIconDataUri(i.kind, c),
         iconCircular: false,
-        clusterable: !isSelected,
-        iconSize: (isSelected ? [32, 32] : [28, 28]) as [number, number],
+        clusterable: false,
+        iconSize: severityMarkerIconSize(i.severity, isSelected),
         onClick: () => {
           setSelectedId(i.id);
           setZoomToLocation({ lat: i.lat, lng: i.lng, zoom: 15 });
@@ -894,52 +951,13 @@ export default function LiveTrafficWidget({
       const ac = new AbortController();
       flowAbortRef.current = ac;
 
-      const bbox = `bbox:${bounds.west},${bounds.south},${bounds.east},${bounds.north}`;
-      const url = new URL('/api/here', window.location.origin);
-      url.searchParams.set('endpoint', 'trafficflow');
-      url.searchParams.set('in', bbox);
-      url.searchParams.set('locationReferencing', 'shape');
-      // Zoomed out: only motorways/trunk (1,2) — far fewer features, much faster.
-      const functionalClasses = z >= HERE_FLOW_FULL_CLASSES_ZOOM ? '1,2,3' : '1,2';
-      url.searchParams.set('functionalClasses', functionalClasses);
-
-      const res = await fetch(url.toString(), { signal: ac.signal });
-      if (!res.ok) {
-        setFlowPolylines([]);
-        return;
-      }
-      const data = await res.json();
-      const results: any[] = data?.results || [];
-
-      const lines: { coords: { lat: number; lng: number }[]; color: string; weight: number }[] = [];
-      const maxFeatures = z >= HERE_FLOW_FULL_CLASSES_ZOOM ? 2000 : 900;
-      let featureCount = 0;
-      for (const r of results) {
-        if (featureCount >= maxFeatures) break;
-        featureCount += 1;
-        const flow = r?.currentFlow;
-        if (!flow) continue;
-        const speed = flow.speed ?? 0;
-        const freeFlow = flow.freeFlow ?? 1;
-        const color = flowColorFromKmh(speed * 3.6, freeFlow * 3.6); // API returns m/s
-
-        const links: any[] = r?.location?.shape?.links || [];
-        let chains = mergeHereShapeLinksToChains(links);
-        if (chains.length === 0 && links.length > 0) {
-          chains = links
-            .map((link: any) => {
-              const pts: any[] = link?.points || [];
-              return pts
-                .filter((p: any) => typeof p.lat === 'number' && typeof p.lng === 'number')
-                .map((p: any) => ({ lat: p.lat, lng: p.lng }));
-            })
-            .filter((c: { lat: number; lng: number }[]) => c.length >= 2);
-        }
-        for (const coords of chains) {
-          lines.push({ coords, color, weight: 5 });
-        }
-      }
-      setFlowPolylines(lines);
+      const maxFeatures = z >= HERE_FLOW_FULL_CLASSES_ZOOM ? 2200 : 1400;
+      const lines = await fetchMapQuestFlowPolylinesForBounds(
+        { north: bounds.north, south: bounds.south, east: bounds.east, west: bounds.west },
+        { signal: ac.signal, maxLines: maxFeatures },
+      );
+      if (flowRequestIdRef.current !== reqId) return;
+      setFlowPolylines(lines.map((l) => ({ ...l, weight: 5 })));
     } catch (e: any) {
       if (e?.name !== 'AbortError') setFlowPolylines([]);
     } finally {
@@ -965,13 +983,12 @@ export default function LiveTrafficWidget({
     }, 600);
     if (showFlow) {
       if (flowTimerRef.current) clearTimeout(flowTimerRef.current);
-      if (bounds.zoom < HERE_FLOW_MIN_ZOOM) {
+      if (bounds.zoom < ZOOM_CROSSOVER) {
         setFlowPolylines([]);
         setFlowLoading(false);
       } else {
-        setFlowPolylines([]);
         setFlowLoading(true);
-        const flowDelay = bounds.zoom < HERE_FLOW_FULL_CLASSES_ZOOM ? 1100 : 650;
+        const flowDelay = bounds.zoom < HERE_FLOW_FULL_CLASSES_ZOOM ? 500 : 280;
         flowTimerRef.current = setTimeout(() => {
           void fetchHereFlow(bounds);
         }, flowDelay);
@@ -985,19 +1002,72 @@ export default function LiveTrafficWidget({
     boundsHandlerRef.current?.(bounds);
   }, []);
 
-  /** Flow lines: zoom-scaled width + smoother geometry; solid colors (no alpha fade). */
+  /** Soft overlapping “fog” blobs when zoomed out (not road-level flow lines). */
+  const trafficFogCircles = useMemo(() => {
+    if (!showFlow || mode !== 'area' || !hasSearched || showRoadFlowDetail) return [];
+    const cellDeg = TRAFFIC_FOG_CELL_DEG;
+    const visible = incidents.filter((i) => severityFilter.has(i.severity));
+    const cells = buildIncidentGrid(visible, cellDeg);
+
+    const blobs: {
+      lat: number;
+      lng: number;
+      radius: number;
+      color: string;
+      fillOpacity: number;
+      strokeOpacity: number;
+      strokeWeight: number;
+    }[] = [];
+
+    const activeCells = cells.filter((c) => c.count > 0 && shouldShowTrafficFog(c));
+    activeCells.sort((a, b) => fogStressRank(a) - fogStressRank(b));
+
+    for (const cell of activeCells) {
+      const visual = fogVisualForCell(cell, cellDeg);
+      const centerLat = cell.rowLat + cellDeg / 2;
+      const centerLng = cell.colLng + cellDeg / 2;
+
+      blobs.push({
+        lat: centerLat,
+        lng: centerLng,
+        radius: visual.radiusM,
+        color: visual.haloFill,
+        fillOpacity: Math.min(0.55, visual.haloOpacity * 2.2),
+        strokeOpacity: 0,
+        strokeWeight: 0,
+      });
+      blobs.push({
+        lat: centerLat,
+        lng: centerLng,
+        radius: visual.radiusM * 0.88,
+        color: visual.fill,
+        fillOpacity: Math.min(0.58, visual.opacity * 2.15),
+        strokeOpacity: 0,
+        strokeWeight: 0,
+      });
+      blobs.push({
+        lat: centerLat,
+        lng: centerLng,
+        radius: visual.coreRadiusM,
+        color: visual.fill,
+        fillOpacity: Math.min(0.65, visual.coreOpacity * 2.1),
+        strokeOpacity: 0,
+        strokeWeight: 0,
+      });
+    }
+    return blobs;
+  }, [showFlow, mode, hasSearched, showRoadFlowDetail, incidents, severityFilter]);
+
   const trafficFlowMapLines = useMemo(() => {
-    if (!showFlow || mode !== 'area' || flowLoading || flowPolylines.length === 0) return [];
+    if (!showFlow || mode !== 'area' || !showRoadFlowDetail || flowPolylines.length === 0) return [];
     const z = currentZoom;
-    const weight = z >= 15 ? 3 : z >= 13 ? 3.5 : z >= 11 ? 4.5 : 5.5;
-    const smoothFactor = 1.35;
+    const weight = z >= 15 ? 4 : z >= 13 ? 4.5 : z >= 11 ? 5 : 6;
     return flowPolylines.map((pl) => ({
       ...pl,
       weight,
-      smoothFactor,
-      opacity: 1,
+      opacity: 0.92,
     }));
-  }, [flowPolylines, currentZoom, showFlow, mode, flowLoading]);
+  }, [flowPolylines, currentZoom, showFlow, mode, showRoadFlowDetail]);
 
   const searchExitOrMileMarker = useCallback(async (query: string) => {
     const q = query.trim();
@@ -1333,7 +1403,7 @@ export default function LiveTrafficWidget({
             </button>
           </div>
 
-          {showFlow && mode === 'area' && hasSearched && flowLoading && currentZoom >= HERE_FLOW_MIN_ZOOM && (
+          {showFlow && mode === 'area' && hasSearched && flowLoading && showRoadFlowDetail && (
             <div
               className="absolute top-14 right-3 z-[500] inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium shadow-md"
               style={{
@@ -1359,6 +1429,7 @@ export default function LiveTrafficWidget({
               center={initialCenterRef.current}
               zoom={z}
               darkMode={isDark}
+              mapType={mapType}
               height="100%"
               markers={[
                 ...(exitPin ? [{
@@ -1392,20 +1463,15 @@ export default function LiveTrafficWidget({
                     : (selectedId ? selectedMapMarker : [])
                 ),
               ]}
-              clusterMarkers={mode === 'area' || (mode === 'route' && routeState.status === 'ready')}
-              clusterRadiusPx={56}
-              circles={[]}
+              clusterMarkers={false}
+              circles={trafficFogCircles}
               polygons={[]}
               polylines={trafficFlowMapLines}
               interactive={true}
+              skipPolygonFitBounds
               zoomToLocation={zoomToLocation}
               onBoundsChange={handleBoundsChange}
-              routePolyline={
-                routeState.status === 'ready' && routeState.segments.length === 0
-                  ? routeState.polyline
-                  : undefined
-              }
-              routeSegments={routeState.status === 'ready' ? routeState.segments : undefined}
+              routePolyline={routeState.status === 'ready' ? routeState.polyline : undefined}
               showRoute={routeState.status === 'ready'}
               showTraffic={false}
             />
@@ -1514,7 +1580,9 @@ export default function LiveTrafficWidget({
                 </div>
                 {hasSearched && (
                   <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                    Pan or zoom the map to update traffic in view.
+                    {showRoadFlowDetail
+                      ? 'Pan or zoom the map to update road-level traffic in view.'
+                      : 'Soft traffic heatmap from reported incidents — zoom in past level 13 for road-by-road flow.'}
                   </p>
                 )}
               </div>
@@ -1826,7 +1894,7 @@ export default function LiveTrafficWidget({
                 <ul className="space-y-2" aria-label="Traffic events list">
                   {list.slice(0, 120).map((i: any) => {
                     const isSelected = selectedId === i.id;
-                    const markerColor = kindToMarkerColor(i.kind);
+                    const markerColor = kindMarkerColor(i.kind);
                     const iconUrl = incidentIconDataUri(i.kind, markerColor);
 
                     const locLine =

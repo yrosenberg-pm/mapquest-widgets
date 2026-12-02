@@ -777,6 +777,7 @@ function AutosuggestInput({
 export default function RouteWeatherAlerts({
   accentColor = '#2563eb',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -1626,6 +1627,7 @@ export default function RouteWeatherAlerts({
             // Let the directions polyline drive fitBounds when both ends exist (avoids fighting the route line).
             fitBounds={place && dest ? undefined : mapFitBounds}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={accentColor}
             height="100%"
             markers={markers}

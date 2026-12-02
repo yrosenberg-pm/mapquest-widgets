@@ -4,9 +4,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from 'react';
 import { Navigation, Car, Bike, PersonStanding, Loader2, ChevronDown, ChevronUp, Clock, Train, Bus, Footprints, Ship, TramFront, Star, Trash2 } from 'lucide-react';
 import { geocode, getDirections } from '@/lib/mapquest';
-import {  buildTrafficRouteSegmentsFromShapeInput,
-  type RouteLeg,
-} from '@/lib/truckRouteTrafficSegments';
+import type { RouteLeg } from '@/lib/truckRouteTrafficSegments';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import AddressAutocomplete from '../AddressAutocomplete';
@@ -264,6 +262,7 @@ export default function DirectionsEmbed({
   defaultTo = '',
   accentColor = '#3B82F6',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -721,10 +720,10 @@ export default function DirectionsEmbed({
 
   // Per-segment colored polylines — visually distinct per transit mode,
   // and road-snapped shape for pedestrian mode
-  const trafficRouteSegments = useMemo(() => {
-    if (isTransit || isPedestrian || !driveRouteShape) return [];
-    return buildTrafficRouteSegmentsFromShapeInput(driveRouteShape);
-  }, [driveRouteShape, isTransit, isPedestrian]);
+  const driveRoutePolyline = useMemo(
+    () => (driveRouteShape?.shapePoints?.length ? driveRouteShape.shapePoints : undefined),
+    [driveRouteShape],
+  );
 
   const routePolylines = useMemo(() => {
     if (isTransit && transitSegs.length > 0) {
@@ -890,7 +889,7 @@ export default function DirectionsEmbed({
 
   return (
     <div 
-      className="prism-widget w-full md:w-[900px]"
+      className="prism-widget w-full md:w-[990px]"
       {...prismWidgetThemeProps(darkMode)}
       style={{ 
         fontFamily: fontFamily || 'var(--brand-font)',
@@ -904,30 +903,28 @@ export default function DirectionsEmbed({
         layout="inline"
         icon={<Navigation className="w-4 h-4" />}
       />
-      <div className="flex flex-col md:flex-row md:h-[700px]">
+      <div className="flex flex-col md:flex-row md:h-[770px]">
         {/* Map */}
-        <div className="relative h-[300px] md:h-auto md:flex-1 md:order-2">
+        <div className="relative h-[330px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
             apiKey={apiKey}
             center={mapCenter}
             zoom={fromCoords || toCoords ? 4 : (defaultMapZoom ?? 13)}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={accentColor}
             height="100%"
             markers={markers}
             showRoute={!isTransit && !isPedestrian && !!route}
             routeStart={
-              !isTransit && !isPedestrian && trafficRouteSegments.length === 0
-                ? fromCoords || undefined
-                : undefined
+              !isTransit && !isPedestrian && !driveRoutePolyline?.length ? fromCoords || undefined : undefined
             }
             routeEnd={
-              !isTransit && !isPedestrian && trafficRouteSegments.length === 0
-                ? toCoords || undefined
-                : undefined
+              !isTransit && !isPedestrian && !driveRoutePolyline?.length ? toCoords || undefined : undefined
             }
             routeType={isTransit || isPedestrian ? undefined : (routeType === 'shortest' ? 'fastest' : routeType)}
-            routeSegments={trafficRouteSegments.length > 0 ? trafficRouteSegments : undefined}
+            trafficRibbon={!isTransit && !isPedestrian}
+            routePolyline={driveRoutePolyline}
             polylines={routePolylines}
             fitBounds={directionsMapFitBounds}
           />

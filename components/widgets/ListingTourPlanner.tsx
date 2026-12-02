@@ -1,13 +1,16 @@
 // components/widgets/ListingTourPlanner.tsx
 'use client';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {  geocode,
-  getDirections,
+import {
+  geocode,
+  getMultiStopDirections,
   optimizeRoute,
   reverseGeocode,
   searchPlaces,
 } from '@/lib/mapquest';
-import { accentShadesForDays, numberedPinIconDataUri } from '@/lib/mapMarkerIcons';
+import { buildOfficialTrafficSegmentsFromDirectionsResult } from '@/lib/mapquestTrafficFlow';
+import type { TrafficRouteSegment } from '@/lib/truckRouteTrafficSegments';
+import { accentShadesForDays, waypointIconDataUri } from '@/lib/mapMarkerIcons';
 import AddressAutocomplete from '../AddressAutocomplete';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
@@ -95,6 +98,88 @@ interface RouteResult {
   totalTime: number;
   legs: LegInfo[];
   totalFuelUsed?: number;
+  shapePoints?: { lat: number; lng: number }[];
+  legIndexes?: number[];
+  trafficSegments?: TrafficRouteSegment[];
+}
+
+function buildTourLegInfos(
+  validStops: Stop[],
+  apiLegs: { distance?: number; time?: number; fuelUsed?: number }[],
+): LegInfo[] {
+  const legs: LegInfo[] = [];
+  for (let i = 0; i < validStops.length - 1; i++) {
+    const leg = apiLegs[i];
+    const distance = leg?.distance ?? 0;
+    const timeMin = (leg?.time ?? 0) / 60;
+    const expectedTime = distance * 2;
+    let trafficCondition: 'light' | 'moderate' | 'heavy' = 'light';
+    if (timeMin > expectedTime * 1.3) trafficCondition = 'heavy';
+    else if (timeMin > expectedTime * 1.1) trafficCondition = 'moderate';
+    legs.push({
+      from: validStops[i].address,
+      to: validStops[i + 1].address,
+      distance,
+      time: timeMin,
+      trafficCondition,
+      fuelUsed: leg?.fuelUsed,
+    });
+  }
+  return legs;
+}
+
+/** One MapQuest directions call for the full stop order (vs N−1 pairwise legs). */
+async function fetchRouteForTourStops(
+  validStops: Stop[],
+  routeType: 'fastest' | 'shortest',
+  departureTime: Date,
+  avoidTolls?: boolean,
+): Promise<RouteResult | null> {
+  const locations = validStops.map((s) => ({ lat: s.lat!, lng: s.lng! }));
+  const directions = await getMultiStopDirections(locations, routeType, departureTime, {
+    avoidTolls,
+  });
+  if (!directions) return null;
+
+  let legs = buildTourLegInfos(validStops, directions.legs || []);
+  if (legs.length === 0 && validStops.length >= 2) {
+    legs = [
+      {
+        from: validStops[0].address,
+        to: validStops[validStops.length - 1].address,
+        distance: directions.distance,
+        time: directions.time,
+        fuelUsed: directions.fuelUsed,
+      },
+    ];
+  }
+
+  const anyLegFuel = legs.some((l) => l.fuelUsed != null && Number.isFinite(l.fuelUsed));
+  const totalFuelUsed =
+    directions.fuelUsed != null && Number.isFinite(directions.fuelUsed)
+      ? directions.fuelUsed
+      : anyLegFuel
+        ? legs.reduce((sum, l) => sum + (l.fuelUsed ?? 0), 0)
+        : undefined;
+
+  const trafficSegments = buildOfficialTrafficSegmentsFromDirectionsResult({
+    shapePoints: directions.shapePoints,
+    maneuverIndexes: directions.maneuverIndexes,
+    legIndexes: directions.legIndexes,
+    legs: directions.legs,
+    timeSeconds: directions.timeSeconds,
+    realTimeSeconds: directions.realTimeSeconds,
+  });
+
+  return {
+    totalDistance: directions.distance,
+    totalTime: directions.time,
+    legs,
+    totalFuelUsed,
+    shapePoints: directions.shapePoints,
+    legIndexes: directions.legIndexes,
+    trafficSegments,
+  };
 }
 
 type SidebarView = 'overview' | 'stops' | 'route';
@@ -108,7 +193,13 @@ interface ListingTourPlannerProps extends DemoMapProps {
   fontFamily?: string;
   borderRadius?: string;
   maxStops?: number;
+  /** Gallery shell size — aligned with Custom Route (default 1120×920). */
+  width?: number;
+  height?: number;
 }
+
+const LISTING_TOUR_MAP_MARKER_SIZE: [number, number] = [32, 32];
+const LISTING_TOUR_MAP_MARKER_ANCHOR: [number, number] = [16, 16];
 
 const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
@@ -282,6 +373,7 @@ async function fetchNeighborhoodForPoint(lat: number, lng: number): Promise<Neig
 export default function ListingTourPlanner({
   accentColor = '#3B82F6',
   darkMode = false,
+  mapType,
   showBranding = true,
   companyName,
   companyLogo,
@@ -289,6 +381,8 @@ export default function ListingTourPlanner({
   borderRadius,
   maxStops = 12,
   defaultMapCenter,
+  width = 1120,
+  height = 920,
 }: ListingTourPlannerProps) {
   const [days, setDays] = useState<TourDay[]>(() => defaultTourDays());
   const [activeDayIndex, setActiveDayIndex] = useState(0);
@@ -1046,12 +1140,17 @@ export default function ListingTourPlanner({
       setDayPanelError(null);
     }
     try {
-      const mergedList = await geocodeStops(stopsToCalc);
-      patchDay(dayId, (d) =>
-        d.id !== dayId
-          ? d
-          : { ...d, stops: d.stops.map((s) => mergedList.find((g) => g.id === s.id) ?? s) }
+      const needsGeocode = stopsToCalc.some(
+        (s) => !s.geocoded || s.lat == null || s.lng == null,
       );
+      const mergedList = needsGeocode ? await geocodeStops(stopsToCalc) : stopsToCalc;
+      if (needsGeocode) {
+        patchDay(dayId, (d) =>
+          d.id !== dayId
+            ? d
+            : { ...d, stops: d.stops.map((s) => mergedList.find((g) => g.id === s.id) ?? s) },
+        );
+      }
 
       const afterStops = stopsToCalc.map((s) => mergedList.find((g) => g.id === s.id) ?? s);
 
@@ -1063,49 +1162,18 @@ export default function ListingTourPlanner({
       const dt = new Date(`${dayMeta.date}T${dayMeta.departureTime || '09:00'}:00`);
       const tourStart = isNaN(dt.getTime()) ? new Date(`${dayMeta.date}T09:00:00`) : dt;
 
-      const routeTypeEffective = selectedRouteType === 'balanced' ? 'fastest' : selectedRouteType;
+      const routeTypeEffective =
+        selectedRouteType === 'balanced' ? 'fastest' : selectedRouteType;
 
-      let totalDistance = 0;
-      let totalTime = 0;
-      let totalFuel = 0;
-      let anyFuel = false;
-      const legs: LegInfo[] = [];
-
-      for (let i = 0; i < validStops.length - 1; i++) {
-        const from = `${validStops[i].lat},${validStops[i].lng}`;
-        const to = `${validStops[i + 1].lat},${validStops[i + 1].lng}`;
-        const dirs = await getDirections(from, to, routeTypeEffective, tourStart, {
-          avoidTolls,
-        });
-        if (dirs) {
-          totalDistance += dirs.distance;
-          totalTime += dirs.time;
-          if (dirs.fuelUsed != null && Number.isFinite(dirs.fuelUsed)) {
-            totalFuel += dirs.fuelUsed;
-            anyFuel = true;
-          }
-          const expectedTime = dirs.distance * 2;
-          let trafficCondition: 'light' | 'moderate' | 'heavy' = 'light';
-          if (dirs.time > expectedTime * 1.3) trafficCondition = 'heavy';
-          else if (dirs.time > expectedTime * 1.1) trafficCondition = 'moderate';
-
-          legs.push({
-            from: validStops[i].address,
-            to: validStops[i + 1].address,
-            distance: dirs.distance,
-            time: dirs.time,
-            trafficCondition,
-            fuelUsed: dirs.fuelUsed,
-          });
-        }
+      const result = await fetchRouteForTourStops(
+        validStops,
+        routeTypeEffective,
+        tourStart,
+        avoidTolls,
+      );
+      if (!result) {
+        throw new Error('Could not calculate route — try again or check stop addresses.');
       }
-
-      const result: RouteResult = {
-        totalDistance,
-        totalTime,
-        legs,
-        totalFuelUsed: anyFuel ? totalFuel : undefined,
-      };
 
       setRouteByDayId((prev) => ({ ...prev, [dayId]: result }));
       setOriginalRouteByDayId((prev) =>
@@ -1113,7 +1181,11 @@ export default function ListingTourPlanner({
           ? prev
           : {
               ...prev,
-              [dayId]: { distance: totalDistance, time: totalTime, fuel: anyFuel ? totalFuel : undefined },
+              [dayId]: {
+                distance: result.totalDistance,
+                time: result.totalTime,
+                fuel: result.totalFuelUsed,
+              },
             }
       );
 
@@ -1208,37 +1280,23 @@ export default function ListingTourPlanner({
           },
         }));
       } else if (!originalRouteByDayId[activeDayId] && geoOnly.length >= 2) {
-        let originalDistance = 0;
-        let originalTime = 0;
-        let originalFuel = 0;
-        let anyFuel = false;
-        for (let i = 0; i < geoOnly.length - 1; i++) {
-          const from = `${geoOnly[i].lat},${geoOnly[i].lng}`;
-          const to = `${geoOnly[i + 1].lat},${geoOnly[i + 1].lng}`;
-          const d = await getDirections(
-            from,
-            to,
-            selectedRouteType === 'shortest' ? 'shortest' : 'fastest',
-            tourStartForOptimize,
-            { avoidTolls }
-          );
-          if (d) {
-            originalDistance += d.distance;
-            originalTime += d.time;
-            if (d.fuelUsed != null) {
-              originalFuel += d.fuelUsed;
-              anyFuel = true;
-            }
-          }
+        const baselineType = selectedRouteType === 'shortest' ? 'shortest' : 'fastest';
+        const baseline = await fetchRouteForTourStops(
+          geoOnly,
+          baselineType,
+          tourStartForOptimize,
+          avoidTolls,
+        );
+        if (baseline) {
+          setOriginalRouteByDayId((prev) => ({
+            ...prev,
+            [activeDayId]: {
+              distance: baseline.totalDistance,
+              time: baseline.totalTime,
+              fuel: baseline.totalFuelUsed,
+            },
+          }));
         }
-        setOriginalRouteByDayId((prev) => ({
-          ...prev,
-          [activeDayId]: {
-            distance: originalDistance,
-            time: originalTime,
-            fuel: anyFuel ? originalFuel : undefined,
-          },
-        }));
       }
 
       const locs = geoOnly.map((s) => ({ lat: s.lat!, lng: s.lng! }));
@@ -1266,49 +1324,19 @@ export default function ListingTourPlanner({
 
       await new Promise((resolve) => setTimeout(resolve, 50));
 
-      const routeTypeEffective = selectedRouteType === 'balanced' ? 'fastest' : selectedRouteType;
-      let totalDistance = 0;
-      let totalTime = 0;
-      let totalFuel = 0;
-      let anyFuel = false;
-      const legs: LegInfo[] = [];
+      const routeTypeEffective =
+        selectedRouteType === 'balanced' ? 'fastest' : selectedRouteType;
       const finalStopsState = stopsRef.current.filter((x) => x.lat && x.lng);
 
-      for (let i = 0; i < finalStopsState.length - 1; i++) {
-        const from = `${finalStopsState[i].lat},${finalStopsState[i].lng}`;
-        const to = `${finalStopsState[i + 1].lat},${finalStopsState[i + 1].lng}`;
-        const dirs = await getDirections(from, to, routeTypeEffective, tourStartForOptimize, {
-          avoidTolls,
-        });
-        if (dirs) {
-          totalDistance += dirs.distance;
-          totalTime += dirs.time;
-          if (dirs.fuelUsed != null) {
-            totalFuel += dirs.fuelUsed;
-            anyFuel = true;
-          }
-          const expectedTime = dirs.distance * 2;
-          let trafficCondition: 'light' | 'moderate' | 'heavy' = 'light';
-          if (dirs.time > expectedTime * 1.3) trafficCondition = 'heavy';
-          else if (dirs.time > expectedTime * 1.1) trafficCondition = 'moderate';
-
-          legs.push({
-            from: finalStopsState[i].address,
-            to: finalStopsState[i + 1].address,
-            distance: dirs.distance,
-            time: dirs.time,
-            trafficCondition,
-            fuelUsed: dirs.fuelUsed,
-          });
-        }
+      const resultNew = await fetchRouteForTourStops(
+        finalStopsState,
+        routeTypeEffective,
+        tourStartForOptimize,
+        avoidTolls,
+      );
+      if (!resultNew) {
+        throw new Error('Could not calculate optimized route.');
       }
-
-      const resultNew: RouteResult = {
-        totalDistance,
-        totalTime,
-        legs,
-        totalFuelUsed: anyFuel ? totalFuel : undefined,
-      };
 
       setRouteByDayId((prev) => ({ ...prev, [activeDayId]: resultNew }));
       if (dayMetaOpt) {
@@ -1644,10 +1672,10 @@ export default function ListingTourPlanner({
             lat: stop.lat!,
             lng: stop.lng!,
             label: stop.address?.trim() || `Stop ${seq}`,
-            iconUrl: numberedPinIconDataUri({ label: seq, color: pinColor }),
-            iconSize: [28, 36] as [number, number],
-            iconAnchor: [14, 36] as [number, number],
-            iconCircular: false,
+            iconUrl: waypointIconDataUri({ label: seq, color: pinColor }),
+            iconSize: LISTING_TOUR_MAP_MARKER_SIZE,
+            iconAnchor: LISTING_TOUR_MAP_MARKER_ANCHOR,
+            iconCircular: true,
             color: pinColor,
             pulse,
             iconOpacity,
@@ -1667,10 +1695,10 @@ export default function ListingTourPlanner({
         lat: stop.lat!,
         lng: stop.lng!,
         label: stop.address?.trim() || `Stop ${seq}`,
-        iconUrl: numberedPinIconDataUri({ label: seq, color: accentColor }),
-        iconSize: [28, 36] as [number, number],
-        iconAnchor: [14, 36] as [number, number],
-        iconCircular: false,
+        iconUrl: waypointIconDataUri({ label: seq, color: accentColor }),
+        iconSize: LISTING_TOUR_MAP_MARKER_SIZE,
+        iconAnchor: LISTING_TOUR_MAP_MARKER_ANCHOR,
+        iconCircular: true,
         color: accentColor,
         pulse,
         zIndexOffset: pulse ? 1200 : 500,
@@ -1695,6 +1723,11 @@ export default function ListingTourPlanner({
   ]);
 
   const routeWaypoints = validStops.length > 2 ? validStops.slice(1, -1).map((s) => ({ lat: s.lat!, lng: s.lng! })) : undefined;
+
+  const routePolyline = useMemo(() => {
+    if (overviewMapMode || !routeResult?.shapePoints?.length) return undefined;
+    return routeResult.shapePoints.length >= 2 ? routeResult.shapePoints : undefined;
+  }, [overviewMapMode, routeResult?.shapePoints]);
 
   function trafficBadge(tc?: 'light' | 'moderate' | 'heavy') {
     if (!tc) return null;
@@ -1906,10 +1939,13 @@ export default function ListingTourPlanner({
 
   return (
     <div
-      className="prism-widget w-full md:w-[1100px]"
+      className="prism-widget w-full max-w-full flex flex-col"
       {...prismWidgetThemeProps(darkMode)}
       style={
         {
+          width: `${width}px`,
+          maxWidth: '100%',
+          height: `${height}px`,
           fontFamily: fontFamily || 'var(--brand-font)',
           '--brand-primary': accentColor,
           borderRadius: borderRadius ?? undefined,
@@ -1924,13 +1960,14 @@ export default function ListingTourPlanner({
         icon={<Route className="w-4.5 h-4.5" />}
       />
 
-      <div className="relative flex flex-col md:flex-row md:h-[915px]">
-        <div className="relative h-[300px] md:h-auto md:flex-1 md:order-2" ref={mapPanelRef}>
+      <div className="relative flex flex-col md:flex-row flex-1 min-h-0">
+        <div className="relative h-[300px] md:h-full md:flex-1 md:order-2 min-h-0" ref={mapPanelRef}>
           <MapQuestMap
             apiKey={apiKey}
             center={mapCenter}
             zoom={mapGeoStops.length > 0 ? 10 : 4}
             darkMode={darkMode}
+            mapType={mapType}
             accentColor={accentColor}
             height="100%"
             markers={markers}
@@ -1952,7 +1989,10 @@ export default function ListingTourPlanner({
                   }
                 : undefined
             }
-            waypoints={!overviewMapMode && routeResult ? routeWaypoints ?? [] : []}
+            waypoints={!overviewMapMode && routeResult && !routePolyline ? routeWaypoints ?? [] : []}
+            routePolyline={routePolyline}
+            routeLegIndexes={routeResult?.legIndexes}
+            routeSegments={routeResult?.trafficSegments}
             stops={
               overviewMapMode
                 ? []
@@ -1962,6 +2002,7 @@ export default function ListingTourPlanner({
             onClick={() => {
               setNearbyDrawer(null);
             }}
+            suppressRouteAutoFit
           />
 
           {panelRouteLoading ? (
@@ -2219,10 +2260,29 @@ export default function ListingTourPlanner({
               </div>
             </div>
           ) : null}
+
+          {overviewToast ? (
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-5 z-[850] flex justify-center px-4"
+              aria-live="polite"
+            >
+              <div
+                className="listing-tour-overview-toast max-w-[min(100%,420px)] origin-center scale-[1.15] rounded-full border border-white/15 px-4 py-1.5 text-center text-[11px] font-semibold leading-snug text-white"
+                style={{
+                  background: '#16a34a',
+                  boxShadow:
+                    '0 10px 28px rgba(22, 101, 52, 0.45), 0 2px 8px rgba(0, 0, 0, 0.18)',
+                }}
+                role="status"
+              >
+                {overviewToast}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div
-          className="w-full md:w-[420px] flex flex-col flex-shrink-0 border-t md:border-t-0 md:border-r flex-1 md:flex-initial min-h-[300px] md:min-h-0 md:order-1"
+          className="w-full md:w-[420px] flex flex-col flex-shrink-0 border-t md:border-t-0 md:border-r flex-1 md:flex-initial min-h-0 md:min-h-0 md:max-h-full overflow-hidden md:order-1"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           {optimizing ? (
@@ -3298,11 +3358,18 @@ export default function ListingTourPlanner({
                       draggedIndex === index ? 'opacity-40 scale-95' : ''
                     }`}
                     style={{
-                      background: dragOverIndex === index ? `${accentColor}15` : 'var(--bg-input)',
+                      background:
+                        dragOverIndex === index
+                          ? `${accentColor}15`
+                          : hoveredStopId === stop.id
+                            ? `${accentColor}10`
+                            : 'var(--bg-input)',
                       border:
                         dragOverIndex === index
                           ? `2px dashed ${accentColor}`
-                          : '1px solid var(--border-subtle)',
+                          : hoveredStopId === stop.id
+                            ? `1px solid ${accentColor}55`
+                            : '1px solid var(--border-subtle)',
                       padding: expanded ? '8px 8px 0' : '8px 8px',
                     }}
                   >
@@ -3888,25 +3955,6 @@ export default function ListingTourPlanner({
           </div>
           </div>
         </div>
-
-        {overviewToast ? (
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-5 z-[850] flex justify-center px-4"
-            aria-live="polite"
-          >
-            <div
-              className="listing-tour-overview-toast max-w-[min(100%,420px)] origin-center scale-[1.15] rounded-full border border-white/15 px-4 py-1.5 text-center text-[11px] font-semibold leading-snug text-white"
-              style={{
-                background: '#16a34a',
-                boxShadow:
-                  '0 10px 28px rgba(22, 101, 52, 0.45), 0 2px 8px rgba(0, 0, 0, 0.18)',
-              }}
-              role="status"
-            >
-              {overviewToast}
-            </div>
-          </div>
-        ) : null}
       </div>
 
       {showBranding ? (
