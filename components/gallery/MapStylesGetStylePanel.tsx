@@ -9,7 +9,9 @@ import {
   type MapStyleConfigEntry,
 } from '@/lib/mapStyles/config';
 import { maplibreSnippet, publicStyleUrl } from '@/lib/mapStyles/styleLoader';
+import type { MapStylesFlyoverPanelProps } from '@/lib/mapStyles/useMapStylesFlyoverBridge';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
+import MapStylesFlyoverControls from '@/components/mapStyles/MapStylesFlyoverControls';
 
 export default function MapStylesGetStylePanel({
   selection,
@@ -17,12 +19,14 @@ export default function MapStylesGetStylePanel({
   accentColor = '#2563eb',
   borderRadius = '16px',
   className = '',
+  flyover,
 }: {
   selection: MapStyleConfigEntry | null;
   darkMode?: boolean;
   accentColor?: string;
   borderRadius?: string;
   className?: string;
+  flyover?: MapStylesFlyoverPanelProps;
 }) {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -54,8 +58,8 @@ export default function MapStylesGetStylePanel({
       style={{
         '--brand-primary': accentColor,
         borderRadius,
-        minHeight: 480,
-        maxHeight: 'min(720px, calc(100vh - 80px))',
+        minHeight: 520,
+        maxHeight: 'min(960px, calc(100svh - 48px))',
         boxShadow: 'var(--elevation-high)',
       } as React.CSSProperties}
       aria-label="Get this map style"
@@ -73,6 +77,30 @@ export default function MapStylesGetStylePanel({
         className="flex-1 overflow-y-auto p-4 prism-scrollbar"
         style={{ background: 'var(--bg-widget)', color: 'var(--text-main)' }}
       >
+        {flyover && (
+          <section className="mb-4 pb-4 border-b" style={{ borderColor: 'var(--border-subtle)' }} aria-label="Cinematic flyovers">
+            <div
+              className="text-[10px] font-semibold uppercase tracking-wide mb-2"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Flyovers
+            </div>
+            <MapStylesFlyoverControls
+              mapRef={flyover.mapRef}
+              mapReady={flyover.mapReady}
+              mapGeneration={flyover.mapGeneration}
+              darkMode={darkMode}
+              accentColor={accentColor}
+              recordingMode={flyover.recordingMode}
+              onRecordingModeChange={flyover.onRecordingModeChange}
+              onPlaybackActiveChange={flyover.onPlaybackActiveChange}
+              recordingFrame={flyover.recordingFrame}
+              onRecordingFrameChange={flyover.onRecordingFrameChange}
+              variant="panel"
+              className="mapstyles-flyover-ui w-full"
+            />
+          </section>
+        )}
         <p className="text-xs mb-3 prism-text-muted" style={{ color: 'var(--text-muted)' }}>
           {entry.description}
         </p>
@@ -114,7 +142,7 @@ export default function MapStylesGetStylePanel({
             background: 'var(--bg-input)',
             border: '1px solid var(--border-subtle)',
             color: 'var(--text-secondary)',
-            maxHeight: 320,
+            maxHeight: 'min(440px, 42vh)',
           }}
         >
           {codeSample}

@@ -42,6 +42,7 @@ import type { DemoMapProps } from '@/lib/demo/mapDefaults';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 import { Map as MaplibreMap, NavigationControl, type ErrorEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import type { MapStylesRecordingFrame } from '@/lib/mapStyles/useMapStylesFlyoverBridge';
 
 interface MapStylesWidgetProps extends DemoMapProps {
   apiKey: string;
@@ -53,6 +54,11 @@ interface MapStylesWidgetProps extends DemoMapProps {
   fontFamily?: string;
   borderRadius?: string;
   onStyleSelectionChange?: (entry: MapStyleConfigEntry) => void;
+  onMapInstance?: (map: MaplibreMap | null) => void;
+  onMapReadyChange?: (ready: boolean) => void;
+  recordingMode?: boolean;
+  flyoverPlaying?: boolean;
+  recordingFrame?: MapStylesRecordingFrame;
 }
 
 const STYLE_STRIP_SCROLL_PX = 172;
@@ -66,6 +72,11 @@ export default function MapStylesWidget({
   companyLogo,
   fontFamily,
   onStyleSelectionChange,
+  onMapInstance,
+  onMapReadyChange,
+  recordingMode = false,
+  flyoverPlaying = false,
+  recordingFrame = 'fit',
 }: MapStylesWidgetProps) {
   const mapHostRef = useRef<HTMLDivElement>(null);
   const styleStripRef = useRef<HTMLDivElement>(null);
@@ -258,10 +269,11 @@ export default function MapStylesWidget({
       dragRotate: true,
       pitchWithRotate: true,
       rollEnabled: false,
-      maxPitch: 70,
+      maxPitch: 85,
       transformRequest: createMapQuestTransformRequest(apiKey),
     });
 
+    map.setMaxPitch(85);
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     enableMapInteractions(map);
     const onStyleLoad = () => {
@@ -277,7 +289,9 @@ export default function MapStylesWidget({
     const detachTrackpadPitch = attachTrackpadPitchScroll(map, { mode: 'always' });
 
     mapRef.current = map;
+    onMapInstance?.(map);
     setMapReady(true);
+    onMapReadyChange?.(true);
 
     const bumpResize = () => {
       window.requestAnimationFrame(() => {
@@ -337,9 +351,11 @@ export default function MapStylesWidget({
         /* ignore */
       }
       mapRef.current = null;
+      onMapInstance?.(null);
       setMapReady(false);
+      onMapReadyChange?.(false);
     };
-  }, [apiKey, enableMapInteractions]);
+  }, [apiKey, enableMapInteractions, onMapInstance, onMapReadyChange]);
 
   const applyStyleRef = useRef(applyStyle);
   applyStyleRef.current = applyStyle;
@@ -373,6 +389,21 @@ export default function MapStylesWidget({
     syncMapBasemapChrome(mapRef.current, selectedEntry, { visible: showBranding });
     mapHostRef.current?.setAttribute('data-map-basemap', selectedEntry.basemapTone);
   }, [selectedEntry, mapReady, showBranding]);
+
+  useEffect(() => {
+    if (!mapRef.current || !mapReady || !flyoverPlaying) return;
+    mapRef.current.resize();
+    const t = window.setTimeout(() => mapRef.current?.resize(), 80);
+    return () => window.clearTimeout(t);
+  }, [mapReady, flyoverPlaying, recordingFrame]);
+
+  const recordingCleanUi = recordingMode && flyoverPlaying;
+  const recordingFrameSize =
+    recordingFrame === '1080p'
+      ? { width: 1920, height: 1080 }
+      : recordingFrame === '4k'
+        ? { width: 3840, height: 2160 }
+        : null;
 
   const handleSearch = useCallback(async () => {
     const q = searchQuery.trim();
@@ -417,14 +448,20 @@ export default function MapStylesWidget({
         className="flex flex-col min-h-0"
         style={{ height: 'min(720px, max(380px, calc(100svh - 11rem)))' }}
       >
-        <div className="relative flex-1 min-h-[260px] w-full overflow-hidden isolate">
+        <div
+          className={`relative flex-1 min-h-[260px] w-full isolate ${recordingCleanUi ? 'overflow-auto flex items-center justify-center bg-black/90' : 'overflow-hidden'}`}
+        >
           <div
             ref={mapHostRef}
             data-map-basemap={selectedEntry.basemapTone}
-            className="absolute inset-0 z-0 h-full w-full [&_.maplibregl-map]:!h-full [&_.maplibregl-map]:!w-full [&_.maplibregl-canvas-container.maplibregl-interactive]:!cursor-grab active:[&_.maplibregl-canvas-container.maplibregl-interactive]:!cursor-grabbing"
+            data-flyover-recording={recordingCleanUi ? 'true' : undefined}
+            className={`z-0 [&_.maplibregl-map]:!h-full [&_.maplibregl-map]:!w-full [&_.maplibregl-canvas-container.maplibregl-interactive]:!cursor-grab active:[&_.maplibregl-canvas-container.maplibregl-interactive]:!cursor-grabbing ${recordingCleanUi && recordingFrameSize ? 'relative shrink-0' : 'absolute inset-0 h-full w-full'} ${recordingCleanUi ? '[&_.maplibregl-ctrl-top-right]:!hidden' : ''}`}
             style={{
               background: mapAttributionDark ? '#1a1a2e' : '#e8eaed',
               touchAction: 'none',
+              ...(recordingCleanUi && recordingFrameSize
+                ? { width: recordingFrameSize.width, height: recordingFrameSize.height }
+                : {}),
             }}
             aria-label="Map preview"
           />
@@ -455,7 +492,9 @@ export default function MapStylesWidget({
             )}
 
             {/* Search */}
-            <div className="pointer-events-auto absolute top-3 left-3 right-3 md:right-auto md:w-[min(420px,92%)]">
+            <div
+              className={`mapstyles-search-ui pointer-events-auto absolute top-3 left-3 right-3 md:right-auto md:w-[min(420px,92%)] ${recordingCleanUi ? 'hidden' : ''}`}
+            >
           <div
             className="prism-panel-floating flex items-center gap-2 p-2"
             style={{ padding: '8px 10px' }}
@@ -517,7 +556,7 @@ export default function MapStylesWidget({
             </div>
 
             <p
-              className="absolute bottom-10 right-2 max-w-[200px] text-right text-[10px] leading-snug pointer-events-none select-none"
+              className={`absolute bottom-10 right-2 max-w-[200px] text-right text-[10px] leading-snug pointer-events-none select-none ${recordingCleanUi ? 'hidden' : ''}`}
               style={{
                 color: mapAttributionDark ? 'rgba(255,255,255,0.72)' : 'rgba(31,41,55,0.65)',
                 textShadow: mapAttributionDark

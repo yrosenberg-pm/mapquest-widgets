@@ -4,9 +4,9 @@
   "metadata": {"maputnik:renderer": "mbgljs"},
   "light": {
     "anchor": "map",
-    "color": "#FFFFFF",
-    "intensity": 0.7,
-    "position": [1.5, 225, 68]
+    "color": "#E8ECF2",
+    "intensity": 0.8,
+    "position": [1.5, 218, 58]
   },
   "sky": {
     "sky-color": "#0A0B0D",
@@ -41,9 +41,9 @@
           5,
           "#23272C",
           10,
-          "#1E2125",
+          "#24292F",
           13,
-          "#15171A"
+          "#1E232A"
         ]
       }
     },
@@ -59,9 +59,9 @@
           5,
           "#23272C",
           10,
-          "#1E2125",
+          "#24292F",
           13,
-          "#15171A"
+          "#1E232A"
         ]
       }
     },
@@ -88,7 +88,7 @@
           10,
           "#1e2125",
           13,
-          "#171A1E"
+          "#1F242B"
         ],
         "fill-opacity": 1
       }
@@ -128,7 +128,7 @@
           10,
           "#1e2125",
           13,
-          "#171A1E"
+          "#1F242B"
         ],
         "fill-opacity": 1
       }
@@ -280,7 +280,7 @@
           10,
           "#1e2125",
           13,
-          "#171A1E"
+          "#1F242B"
         ],
         "fill-opacity": 1
       }
@@ -302,7 +302,7 @@
           10,
           "#1e2125",
           13,
-          "#171A1E"
+          "#1F242B"
         ],
         "fill-opacity": 1
       }
@@ -324,7 +324,7 @@
           10,
           "#1e2125",
           13,
-          "#171A1E"
+          "#1F242B"
         ],
         "fill-opacity": 1
       }
@@ -504,11 +504,11 @@
           ["linear"],
           ["zoom"],
           5,
-          "#080B10",
+          "#0C1016",
           10,
-          "#0A0D11",
+          "#12171D",
           13,
-          "#0E1013"
+          "#181D24"
         ]
       }
     },
@@ -541,7 +541,7 @@
       "filter": ["all", ["==", "$type", "Polygon"]],
       "layout": {"visibility": "visible"},
       "paint": {
-        "fill-color": "#23262B",
+        "fill-color": "#2E333A",
         "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0, 13.5, 1]
       }
     },
@@ -3936,17 +3936,17 @@
           ["linear"],
           ["coalesce", ["get", "height"], 8],
           0,
-          "#1E2125",
+          "#2C3138",
           30,
-          "#24282D",
+          "#31373F",
           60,
-          "#2B2F35",
+          "#373D46",
           150,
-          "#383D44",
+          "#424953",
           250,
-          "#4C535C",
+          "#4F5661",
           400,
-          "#5C646E"
+          "#5D6570"
         ],
         "fill-extrusion-height": [
           "interpolate",
@@ -3966,7 +3966,7 @@
           14.6,
           ["coalesce", ["get", "min_height"], 0]
         ],
-        "fill-extrusion-opacity": 1,
+        "fill-extrusion-opacity": 0.96,
         "fill-extrusion-vertical-gradient": true
       }
     },

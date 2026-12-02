@@ -45,6 +45,7 @@ import {
   type MapStyleConfigEntry,
   isMapStyleBasemapDark,
 } from '@/lib/mapStyles/config';
+import { useMapStylesFlyoverBridge } from '@/lib/mapStyles/useMapStylesFlyoverBridge';
 import { ZONAR_BRAND, type TruckRouteTraceState } from '@/lib/truckRoutePlannerTrace';
 import { streetViewShellMaxWidthClass } from '@/lib/streetViewLayout';
 import { streetViewBorderRadius } from '@/lib/streetViewRadius';
@@ -269,6 +270,8 @@ function HomeContent() {
   const handleMapStyleSelection = useCallback((entry: MapStyleConfigEntry) => {
     setMapStylesSelection(entry);
   }, []);
+
+  const mapStylesFlyover = useMapStylesFlyoverBridge();
 
   // Load preferences from localStorage on mount
   useEffect(() => {
@@ -760,6 +763,11 @@ function HomeContent() {
             {...commonProps}
             darkMode={mapStylesShellDark}
             onStyleSelectionChange={handleMapStyleSelection}
+            onMapInstance={mapStylesFlyover.onMapInstance}
+            onMapReadyChange={mapStylesFlyover.setMapReady}
+            recordingMode={mapStylesFlyover.recordingMode}
+            flyoverPlaying={mapStylesFlyover.flyoverPlaying}
+            recordingFrame={mapStylesFlyover.recordingFrame}
           />
         );
       default:
@@ -1103,7 +1111,17 @@ function HomeContent() {
                       darkMode={mapStylesShellDark}
                       accentColor={accentColor}
                       borderRadius={borderRadius}
-                      className="w-full min-w-0 xl:w-[380px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
+                      className="w-full min-w-0 xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
+                      flyover={{
+                        mapRef: mapStylesFlyover.mapRef,
+                        mapReady: mapStylesFlyover.mapReady,
+                        mapGeneration: mapStylesFlyover.mapGeneration,
+                        recordingMode: mapStylesFlyover.recordingMode,
+                        onRecordingModeChange: mapStylesFlyover.setRecordingMode,
+                        onPlaybackActiveChange: mapStylesFlyover.setFlyoverPlaying,
+                        recordingFrame: mapStylesFlyover.recordingFrame,
+                        onRecordingFrameChange: mapStylesFlyover.setRecordingFrame,
+                      }}
                     />
                   </div>
                 ) : isTruckRouteDemo ? (

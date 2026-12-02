@@ -8,6 +8,7 @@ import {
   type MapStyleConfigEntry,
   isMapStyleBasemapDark,
 } from '@/lib/mapStyles/config';
+import { useMapStylesFlyoverBridge } from '@/lib/mapStyles/useMapStylesFlyoverBridge';
 import { Loader2 } from 'lucide-react';
 import { setApiKey, setSearchContext } from '@/lib/mapquest';
 import { streetViewShellMaxWidthClass } from '@/lib/streetViewLayout';
@@ -109,6 +110,8 @@ export default function WidgetPage() {
   const handleMapStyleSelection = useCallback((entry: MapStyleConfigEntry) => {
     setMapStylesSelection(entry);
   }, []);
+
+  const mapStylesFlyover = useMapStylesFlyoverBridge();
 
   // Auto-scale widgets to fit on iPad/tablet (prevents horizontal clipping for wide widgets).
   const widgetViewportRef = useRef<HTMLDivElement | null>(null);
@@ -394,6 +397,11 @@ export default function WidgetPage() {
             {...commonProps}
             darkMode={mapStylesShellDark}
             onStyleSelectionChange={handleMapStyleSelection}
+            onMapInstance={mapStylesFlyover.onMapInstance}
+            onMapReadyChange={mapStylesFlyover.setMapReady}
+            recordingMode={mapStylesFlyover.recordingMode}
+            flyoverPlaying={mapStylesFlyover.flyoverPlaying}
+            recordingFrame={mapStylesFlyover.recordingFrame}
           />
         );
       case 'streetview-showcase':
@@ -462,7 +470,17 @@ export default function WidgetPage() {
                 darkMode={mapStylesShellDark}
                 accentColor={accentColor}
                 borderRadius={borderRadius}
-                className="w-full min-w-0 xl:w-[380px] xl:flex-shrink-0"
+                className="w-full min-w-0 xl:w-[400px] xl:flex-shrink-0 xl:self-start"
+                flyover={{
+                  mapRef: mapStylesFlyover.mapRef,
+                  mapReady: mapStylesFlyover.mapReady,
+                  mapGeneration: mapStylesFlyover.mapGeneration,
+                  recordingMode: mapStylesFlyover.recordingMode,
+                  onRecordingModeChange: mapStylesFlyover.setRecordingMode,
+                  onPlaybackActiveChange: mapStylesFlyover.setFlyoverPlaying,
+                  recordingFrame: mapStylesFlyover.recordingFrame,
+                  onRecordingFrameChange: mapStylesFlyover.setRecordingFrame,
+                }}
               />
             </div>
           ) : (
