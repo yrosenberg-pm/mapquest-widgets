@@ -187,20 +187,19 @@ const CATEGORY_ICON_SVG: Record<string, string> = {
   evCharging: '<path d="M15 8l-4.5 6H13l-.5 4L17 12h-2.5L15 8z" fill="white" fill-opacity="0.9" stroke="white" stroke-width=".8" stroke-linejoin="round"/>',
 };
 
-function categoryPinSvg(categoryId: string, color: string, isHighlighted: boolean): string {
+/** Circular map pins (same language as Coffee Shop Finder). */
+function categoryRoundPinSvg(categoryId: string, color: string, isHighlighted: boolean): string {
   const size = isHighlighted ? 36 : 28;
-  const viewBox = 26;
-  const cx = viewBox / 2;
-  const cy = 10;
-  const r = 9;
+  const r = isHighlighted ? 15 : 12.5;
+  const cx = size / 2;
+  const cy = size / 2;
   const iconSvg = CATEGORY_ICON_SVG[categoryId] || '';
   const strokeW = isHighlighted ? 2.5 : 2;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${Math.round(size * 1.35)}" viewBox="0 0 ${viewBox} ${Math.round(viewBox * 1.35)}">
-    <defs><filter id="s"><feDropShadow dx="0" dy="1" stdDeviation="1" flood-opacity="0.25"/></filter></defs>
-    <g filter="url(#s)">
-      <path d="M${cx} ${viewBox * 1.25}C${cx} ${viewBox * 1.25} ${cx + r + 1} ${cy + r + 2} ${cx + r + 1} ${cy} A${r + 1} ${r + 1} 0 0 0 ${cx - r - 1} ${cy} C${cx - r - 1} ${cy + r + 2} ${cx} ${viewBox * 1.25} ${cx} ${viewBox * 1.25}Z" fill="${color}" stroke="white" stroke-width="${strokeW}"/>
-      <g transform="translate(${cx - 13}, ${cy - 13}) scale(1)">${iconSvg}</g>
-    </g>
+  const iconScale = (size - 6) / 26;
+  const iconOffset = (size - 26 * iconScale) / 2;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" stroke="white" stroke-width="${strokeW}"/>
+    <g transform="translate(${iconOffset}, ${iconOffset}) scale(${iconScale})">${iconSvg}</g>
   </svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -743,9 +742,29 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
     );
   };
 
-  const CategoryIcon = ({ icon: Icon, className, style }: { icon: LucideIcon; className?: string; style?: React.CSSProperties }) => (
-    <span style={style}><Icon className={className || 'w-4 h-4'} /></span>
-  );
+  const CategoryIconBadge = ({
+    icon: Icon,
+    color,
+    size = 'md',
+  }: {
+    icon: LucideIcon;
+    color: string;
+    size?: 'md' | 'lg';
+  }) => {
+    const dim = size === 'lg' ? 'w-10 h-10' : 'w-8 h-8';
+    const iconClass = size === 'lg' ? 'w-5 h-5' : 'w-4 h-4';
+    return (
+      <div
+        className={`${dim} rounded-full flex items-center justify-center flex-shrink-0`}
+        style={{
+          background: `${color}18`,
+          border: `2px solid ${color}40`,
+        }}
+      >
+        <Icon className={iconClass} style={{ color }} />
+      </div>
+    );
+  };
 
   const groupedCategories = categories.reduce((groups, cat) => {
     if (!groups[cat.group]) groups[cat.group] = [];
@@ -798,15 +817,14 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
                     const isHighlighted = selectedPlace?.name === poi.name && selectedPlace?.distance === poi.distance;
                     const pinColor = isHighlighted ? highlightedColor : categoryColor;
                     const pinSize = isHighlighted ? 36 : 28;
-                    const pinH = Math.round(pinSize * 1.35);
                     markers.push({
                       lat: poi.lat,
                       lng: poi.lng,
                       label: poi.name,
-                      iconUrl: categoryPinSvg(catId, pinColor, isHighlighted),
-                      iconSize: [pinSize, pinH],
-                      iconAnchor: [pinSize / 2, pinH],
-                      iconCircular: false,
+                      iconUrl: categoryRoundPinSvg(catId, pinColor, isHighlighted),
+                      iconSize: [pinSize, pinSize],
+                      iconAnchor: [pinSize / 2, pinSize / 2],
+                      iconCircular: true,
                       zIndexOffset: isHighlighted ? 900 : 0,
                       onClick: () => {
                         const matchingPoi = selectedCategory.places.find(
@@ -1336,12 +1354,11 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
                   <ChevronLeft className="w-4 h-4" /> Back
                 </button>
                 <div className="flex items-center gap-3 mb-3">
-                  <div 
-                    className="w-10 h-10 rounded-lg flex items-center justify-center"
-                    style={{ backgroundColor: accentColor + '20' }}
-                  >
-                    <CategoryIcon icon={selectedCategory.category.icon} className="w-5 h-5" style={{ color: accentColor }} />
-                  </div>
+                  <CategoryIconBadge
+                    icon={selectedCategory.category.icon}
+                    color={getScoreColor(selectedCategory.score)}
+                    size="lg"
+                  />
                   <div className="flex-1">
                     <div 
                       className="font-medium"
@@ -1480,15 +1497,19 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
                             style={{ border: 'none' }}
                           >
                             <div className="flex items-center gap-3 flex-1 min-w-0">
-                              <div 
-                                className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
-                                style={{ backgroundColor: catScore ? getScoreColor(catScore.score) + '20' : 'var(--bg-panel)' }}
-                              >
-                                <Icon 
-                                  className="w-4 h-4" 
-                                  style={{ color: catScore ? getScoreColor(catScore.score) : 'var(--text-muted)' }} 
-                                />
-                              </div>
+                              {catScore ? (
+                                <CategoryIconBadge icon={Icon} color={getScoreColor(catScore.score)} />
+                              ) : (
+                                <div
+                                  className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
+                                  style={{
+                                    background: 'var(--bg-panel)',
+                                    border: '2px solid var(--border-subtle)',
+                                  }}
+                                >
+                                  <Icon className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
+                                </div>
+                              )}
                               <div className="flex-1 min-w-0 text-left">
                                 <div 
                                   className="text-sm truncate"
