@@ -36,18 +36,16 @@ interface DayRouteResult {
   legs: { from: string; to: string; distance: number; time: number }[];
 }
 
-const API_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 function tourStaticMapUrl(stops: { lat: number; lng: number }[]): string | null {
-  if (!API_KEY || stops.length < 1) return null;
+  if (stops.length < 1) return null;
   const locs = stops.map((s) => `${s.lat},${s.lng}`).join('|');
   const params = new URLSearchParams({
-    key: API_KEY,
     size: '640,360@2x',
     type: 'light',
     locations: locs,
   });
-  return `https://www.mapquestapi.com/staticmap/v5/map?${params.toString()}`;
+  return `/api/mapquest/static-map?${params.toString()}`;
 }
 
 function formatDur(minutes: number) {

@@ -267,7 +267,7 @@ async function searchContractorsForZip(
 /* ─── Widget Props ─── */
 
 interface ContractorFinderProps extends DemoMapProps {
-  apiKey: string;
+  apiKey?: string;
   darkMode?: boolean;
   accentColor?: string;
   fontFamily?: string;
@@ -892,7 +892,7 @@ export default function ContractorFinder({
         {/* ─── Map Panel ─── */}
         <div className="relative h-[300px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={mapZoom}
             darkMode={darkMode}

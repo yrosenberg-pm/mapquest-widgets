@@ -212,6 +212,8 @@ function showClusterOverlayTooltip(
 }
 
 interface MapMarker {
+  /** Stable DOM key for incremental marker updates (e.g. tour stop id). */
+  id?: string;
   lat: number;
   lng: number;
   label?: string;
@@ -277,7 +279,7 @@ interface RouteSegment {
 }
 
 interface MapQuestMapProps {
-  apiKey: string;
+  apiKey?: string;
   center: { lat: number; lng: number };
   zoom?: number;
   minZoom?: number;
@@ -357,6 +359,7 @@ function clearMarkers(markers: Marker[]) {
 }
 
 function markerStableKey(m: MapMarker): string {
+  if (m.id) return `id:${m.id}`;
   return [
     m.lat.toFixed(5),
     m.lng.toFixed(5),
@@ -1669,7 +1672,6 @@ export default function MapQuestMap({
     const fetchSegmentRoute = async () => {
       try {
         const qs = new URLSearchParams({ endpoint: 'directions' });
-        if (apiKey?.trim()) qs.set('apiKey', apiKey);
         const response = await fetch(`/api/mapquest?${qs}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

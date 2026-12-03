@@ -37,7 +37,6 @@ interface DeliveryETAProps extends DemoMapProps {
   simulateMovement?: boolean;
 }
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 /** Prior layout 620×280; gallery/embed size +25%. */
 const DELIVERY_MAP_HEIGHT_PX = 350;
@@ -294,7 +293,7 @@ export default function DeliveryETA({
           {/* Map */}
           <div style={{ borderTop: '1px solid var(--border-subtle)', height: `${DELIVERY_MAP_HEIGHT_PX}px` }}>
             <MapQuestMap
-              apiKey={apiKey}
+
               center={mapCenter}
               zoom={13}
               darkMode={darkMode}

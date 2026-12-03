@@ -16,7 +16,6 @@ import { Map as MaplibreMap, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 
-const API_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 type Props = {
   runKey: number;
@@ -40,13 +39,13 @@ export default function DemoTruckMap({ runKey, route }: Props) {
   useEffect(() => {
     let alive = true;
     const host = hostRef.current;
-    if (!host || !API_KEY) return;
+    if (!host) return;
 
     registerMaplibreWorker();
 
     const map = new MaplibreMap({
       container: host,
-      style: resolveMapQuestMapStyle(API_KEY, 'map', mapQuestVectorBasemapEnabled()),
+      style: resolveMapQuestMapStyle('', 'map', mapQuestVectorBasemapEnabled()),
       center: [DEMO_MAP_CENTER.lng, DEMO_MAP_CENTER.lat],
       zoom: DEMO_MAP_CENTER.zoom,
       attributionControl: { compact: true },

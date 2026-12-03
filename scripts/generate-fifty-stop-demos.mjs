@@ -4,7 +4,7 @@
  * lib/demo/fiftyStopDemosByRegion.ts for reuse in Multi-Stop Planner.
  *
  * Usage: node scripts/generate-fifty-stop-demos.mjs
- * Requires MAPQUEST_API_KEY or NEXT_PUBLIC_MAPQUEST_API_KEY in .env.local
+ * Requires MAPQUEST_API_KEY in .env.local
  */
 import fs from 'fs';
 import path from 'path';
@@ -26,7 +26,7 @@ function loadEnv() {
 
 loadEnv();
 
-const API_KEY = process.env.MAPQUEST_API_KEY || process.env.NEXT_PUBLIC_MAPQUEST_API_KEY;
+const API_KEY = process.env.MAPQUEST_API_KEY;
 if (!API_KEY) {
   console.error('Missing MAPQUEST_API_KEY');
   process.exit(1);

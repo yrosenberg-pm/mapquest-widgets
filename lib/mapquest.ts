@@ -2,17 +2,9 @@ import { getMultiStopDirectionsViaHere } from './hereMultiStopDirections';
 
 const API_BASE = '/api/mapquest';
 
-// Customer API key for embedded widgets.
-// When set, all proxy calls include this key so the MapQuest API bills the customer.
-let _customerApiKey: string | null = null;
-
-export function setApiKey(key: string | null) { _customerApiKey = key; }
-export function getApiKey(): string | null { return _customerApiKey; }
-
 function buildUrl(query: string | URLSearchParams): string {
   const qs = query instanceof URLSearchParams ? query.toString() : query;
-  const base = `${API_BASE}?${qs}`;
-  return _customerApiKey ? `${base}&apiKey=${encodeURIComponent(_customerApiKey)}` : base;
+  return `${API_BASE}?${qs}`;
 }
 
 /** Optional bias for geocode/autocomplete (set from demo region in gallery). */
@@ -956,8 +948,6 @@ export async function truckRoute(params: {
   const endpointPath = optimized ? '/directions/v2/optimizedroute' : '/directions/v2/route';
 
   const urlParams = new URLSearchParams({ endpoint: 'truck-route' });
-  const key = getApiKey();
-  if (key) urlParams.set('apiKey', key);
 
   const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const res = await fetch(buildUrl(urlParams), {
@@ -997,8 +987,6 @@ export async function postRouteMatrixAllToAll(
   locations: Location[],
 ): Promise<unknown> {
   const urlParams = new URLSearchParams({ endpoint: 'routematrix' });
-  const key = getApiKey();
-  if (key) urlParams.set('apiKey', key);
 
   const res = await fetch(buildUrl(urlParams), {
     method: 'POST',
@@ -1035,8 +1023,6 @@ export async function fleetOptimizedRoute(body: {
   options?: Record<string, unknown>;
 }): Promise<FleetOptimizedRouteResponse> {
   const urlParams = new URLSearchParams({ endpoint: 'fleet-optimized-route' });
-  const key = getApiKey();
-  if (key) urlParams.set('apiKey', key);
 
   const res = await fetch(buildUrl(urlParams), {
     method: 'POST',

@@ -1,10 +1,10 @@
 // app/page.tsx
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useMemo, Suspense, type CSSProperties } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Settings, X, Check, Copy, Sun, Moon, Palette, Type, Square, Building2, Code, Link2, Loader2, Menu, ChevronDown, ChevronLeft, ChevronRight, Navigation, Route, Waypoints, Truck, AlertTriangle, CloudSun, Clock, MapPin, Package, ShoppingBag, BatteryCharging, Bike, Coffee, Train, ParkingCircle, Hammer, HardHat, BookOpen, LandPlot, DollarSign, House, Search, Combine, Hexagon, Paintbrush, Network, ScanEye, Store, RotateCcw, LucideIcon } from 'lucide-react';
+import { Settings, X, Check, Sun, Moon, Palette, Type, Square, Building2, Link2, Loader2, Menu, ChevronDown, ChevronLeft, ChevronRight, Navigation, Route, Waypoints, Truck, AlertTriangle, CloudSun, Clock, MapPin, Package, ShoppingBag, BatteryCharging, Bike, Coffee, Train, ParkingCircle, Hammer, HardHat, LandPlot, DollarSign, House, Search, Combine, Hexagon, Paintbrush, Network, ScanEye, Store, RotateCcw, LucideIcon } from 'lucide-react';
 import { GalleryChromeProvider } from '@/lib/gallery/GalleryChromeContext';
 import { customRouteGalleryWaypoints } from '@/lib/gallery/customRouteGalleryDemo';
 import {
@@ -40,7 +40,6 @@ import {
   MapillaryStreetViewShowcase,
   MapStylesWidget,
 } from '@/components/widgets';
-import { encodeEmbedConfig } from '@/components/widgets/CustomRouteWidget';
 import TruckRoutePlannerApiPanel from '@/components/gallery/TruckRoutePlannerApiPanel';
 import MapStylesGetStylePanel from '@/components/gallery/MapStylesGetStylePanel';
 import {
@@ -56,17 +55,11 @@ import { searchCountryCodesForRegion } from '@/lib/demo/searchCountryBias';
 import { getWidgetLocationProps } from '@/lib/demo/widgetLocationProps';
 import type { DemoMapProps } from '@/lib/demo/mapDefaults';
 import { setSearchContext } from '@/lib/mapquest';
-import { getGalleryMapApiKey } from '@/lib/galleryMapApiKey';
 import { prefetchMapQuestVectorStyles } from '@/lib/mapquestVectorPrefetch';
 import {
   GalleryMapBasemapProvider,
   type GalleryMapBasemap,
 } from '@/lib/gallery/mapBasemapContext';
-
-const PUBLIC_MAPQUEST_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
-/** Gallery map tiles/styles: server key via proxy when enabled (not exposed in Network). */
-const GALLERY_MAP_API_KEY = getGalleryMapApiKey();
-const API_KEY = PUBLIC_MAPQUEST_KEY;
 
 /** Zonar co-branding is scoped to the truck route planner widget only. */
 function isZonarCompanyLogo(logo: string): boolean {
@@ -256,14 +249,11 @@ function WidgetMenuIcon({
 function HomeContent() {
   const searchParams = useSearchParams();
   
-  // Check for embed mode and widget from URL
-  const embedMode = searchParams.get('embed') === 'true';
   const urlWidget = searchParams.get('widget') as WidgetId | null;
   
   const [activeWidget, setActiveWidget] = useState<WidgetId>('nhl');
   const [showSettings, setShowSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState('theme');
-  const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
@@ -277,7 +267,9 @@ function HomeContent() {
   const [galleryDemoResetKey, setGalleryDemoResetKey] = useState(0);
 
   const widgetMeasureRef = useRef<HTMLDivElement | null>(null);
+  const galleryFrameAlignRef = useRef<HTMLDivElement | null>(null);
   const gallerySearchRef = useRef<HTMLInputElement | null>(null);
+  const [galleryInfoPanelTabTop, setGalleryInfoPanelTabTop] = useState(0);
 
   // Customization state
   const [darkMode, setDarkMode] = useState(false);
@@ -295,8 +287,6 @@ function HomeContent() {
   const [internalPassInput, setInternalPassInput] = useState('');
   const [internalPassError, setInternalPassError] = useState(false);
 
-  // Custom Route: keep the latest builder config so the Customize → Embed Code tab can generate a real embed.
-  const [customRouteConfig, setCustomRouteConfig] = useState<any>(null);
   const [truckRouteTrace, setTruckRouteTrace] = useState<TruckRouteTraceState>({
     loading: false,
     result: null,
@@ -359,7 +349,7 @@ function HomeContent() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    prefetchMapQuestVectorStyles(GALLERY_MAP_API_KEY);
+    prefetchMapQuestVectorStyles();
   }, []);
 
   // MapLibre may not repaint basemap tiles while the customize modal hid the preview.
@@ -603,142 +593,6 @@ function HomeContent() {
     });
   };
 
-  const buildEmbedTarget = useCallback(
-    (forPreview = false) => {
-      if (typeof window === 'undefined') return null;
-
-      const baseUrl = window.location.origin;
-      const apiKeyParam = forPreview ? API_KEY || 'YOUR_MAPQUEST_API_KEY' : 'YOUR_MAPQUEST_API_KEY';
-
-      if (activeWidget === 'custom-route') {
-        const cfg = customRouteConfig || {
-          apiKey: API_KEY,
-          title: 'Custom Route',
-          description: '',
-          waypoints: [],
-          routeType: 'fastest',
-          unit: 'm',
-          theme: darkMode ? 'dark' : 'light',
-          darkMode,
-          accentColor,
-          fontFamily,
-          borderRadius,
-          showBranding: brandingMode !== 'whitelabel',
-          companyName: brandingMode === 'cobranded' ? companyName : undefined,
-          companyLogo:
-            brandingMode === 'cobranded' && companyLogo && !isZonarCompanyLogo(companyLogo)
-              ? companyLogo
-              : undefined,
-          lineColor: '#2563EB',
-          lineWeight: 4,
-          markerStyle: 'lettered',
-          showManeuvers: true,
-          showLegBreakdown: true,
-          width: 1120,
-          height: 820,
-          mapType: 'map' as const,
-        };
-
-        cfg.theme = darkMode ? 'dark' : 'light';
-        cfg.darkMode = darkMode;
-        cfg.accentColor = accentColor;
-        cfg.fontFamily = fontFamily;
-        cfg.borderRadius = borderRadius;
-        cfg.showBranding = brandingMode !== 'whitelabel';
-        cfg.companyName = brandingMode === 'cobranded' ? companyName : undefined;
-        cfg.companyLogo =
-          brandingMode === 'cobranded' && companyLogo && !isZonarCompanyLogo(companyLogo)
-            ? companyLogo
-            : undefined;
-        if (forPreview) cfg.apiKey = API_KEY;
-
-        const url = new URL(`${baseUrl}/embed/route`);
-        url.searchParams.set('apiKey', apiKeyParam);
-        url.searchParams.set('config', encodeEmbedConfig(cfg));
-        const height = 820;
-        return { src: url.toString(), height, previewHeight: Math.min(460, Math.round(height * 0.56)) };
-      }
-
-      const url = new URL(`${baseUrl}/${activeWidget}`);
-      url.searchParams.set('apiKey', apiKeyParam);
-      url.searchParams.set('darkMode', darkMode ? '1' : '0');
-      if (accentColor) url.searchParams.set('accentColor', accentColor);
-      if (fontFamily) url.searchParams.set('fontFamily', fontFamily);
-      if (borderRadius) url.searchParams.set('borderRadius', borderRadius);
-      url.searchParams.set('demoRegion', demoRegionId);
-
-      if (activeWidget === 'truck-route-planner') {
-        url.searchParams.set('showBranding', '1');
-        url.searchParams.set('companyLogo', ZONAR_BRAND.companyLogo);
-        url.searchParams.set('accentColor', ZONAR_BRAND.accentColor);
-        url.searchParams.set('borderRadius', ZONAR_BRAND.borderRadius);
-      } else if (brandingMode === 'whitelabel') {
-        url.searchParams.set('showBranding', '0');
-      } else {
-        url.searchParams.set('showBranding', '1');
-        if (brandingMode === 'cobranded') {
-          if (companyName) url.searchParams.set('companyName', companyName);
-          if (companyLogo && !isZonarCompanyLogo(companyLogo)) {
-            url.searchParams.set('companyLogo', companyLogo);
-          }
-        }
-      }
-
-      const height =
-        activeWidget === 'isoline-overlap'
-          ? 895
-          : activeWidget === 'isoline'
-            ? 774
-            : activeWidget === 'transit'
-              ? 704
-              : activeWidget === 'listing-tour'
-                ? 920
-                : activeWidget === 'truck-route-planner'
-                  ? 920
-                  : activeWidget === 'map-styles'
-                    ? 820
-                    : activeWidget === 'delivery' || activeWidget === 'coffee-shop'
-                      ? 800
-                      : 640;
-
-      return {
-        src: url.toString(),
-        height,
-        previewHeight: Math.min(480, Math.round(height * 0.55)),
-      };
-    },
-    [
-      activeWidget,
-      customRouteConfig,
-      darkMode,
-      accentColor,
-      fontFamily,
-      borderRadius,
-      brandingMode,
-      companyName,
-      companyLogo,
-      demoRegionId,
-    ],
-  );
-
-  const embedTarget = useMemo(() => buildEmbedTarget(true), [buildEmbedTarget]);
-
-  const generateEmbedCode = () => {
-    const target = buildEmbedTarget(false);
-    if (!target) return '';
-    const radius = borderRadius || '12px';
-    return [
-      `<iframe`,
-      `  src="${target.src}"`,
-      `  width="100%"`,
-      `  height="${target.height}"`,
-      `  style="border:0;border-radius:${radius};overflow:hidden;display:block"`,
-      `  loading="lazy"`,
-      `  allow="geolocation"`,
-      `></iframe>`,
-    ].join('\n');
-  };
-
   useEffect(() => {
     if (!showSettings) return;
     const prev = document.body.style.overflow;
@@ -747,12 +601,6 @@ function HomeContent() {
       document.body.style.overflow = prev;
     };
   }, [showSettings]);
-
-  const copyEmbedCode = () => {
-    navigator.clipboard.writeText(generateEmbedCode());
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   const getWidgetPermalink = () => {
     const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
@@ -828,6 +676,31 @@ function HomeContent() {
     return () => window.removeEventListener('keydown', onKey);
   }, [navigableWidgets, activeWidget]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const measureGalleryInfoPanelTabTop = useCallback(() => {
+    const el = galleryFrameAlignRef.current;
+    setGalleryInfoPanelTabTop(el ? el.offsetTop : 0);
+  }, []);
+
+  useLayoutEffect(() => {
+    measureGalleryInfoPanelTabTop();
+    const unit = galleryFrameAlignRef.current?.parentElement;
+    if (!unit) return;
+    const ro = new ResizeObserver(measureGalleryInfoPanelTabTop);
+    ro.observe(unit);
+    window.addEventListener('resize', measureGalleryInfoPanelTabTop);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measureGalleryInfoPanelTabTop);
+    };
+  }, [
+    measureGalleryInfoPanelTabTop,
+    activeWidget,
+    activeWidgetMeta?.name,
+    activeWidgetMeta?.description,
+    widgetRenderedSize?.width,
+    widgetRenderedSize?.height,
+  ]);
+
   const stagingDotGrid = darkMode
     ? 'radial-gradient(circle, rgba(255,255,255,0.07) 1px, transparent 1px)'
     : 'radial-gradient(circle, rgba(15,23,42,0.08) 1px, transparent 1px)';
@@ -900,6 +773,7 @@ function HomeContent() {
       className="flex flex-col items-stretch w-fit max-w-full box-border"
     >
       {renderGalleryTitleBlock()}
+      <div ref={galleryFrameAlignRef} className="h-0 w-0" aria-hidden />
       {frame}
       {renderGalleryDimensionLabel()}
     </div>
@@ -941,7 +815,6 @@ function HomeContent() {
   }, []);
 
   const widgetCommonProps: DemoMapProps & {
-    apiKey: string;
     darkMode: boolean;
     accentColor: string;
     fontFamily: string;
@@ -950,7 +823,6 @@ function HomeContent() {
     companyName: string | undefined;
     companyLogo: string | undefined;
   } = {
-    apiKey: GALLERY_MAP_API_KEY,
     mapType: galleryMapBasemap,
     darkMode,
     accentColor,
@@ -1006,7 +878,6 @@ function HomeContent() {
         return (
           <LiveTrafficWidget
             key={widgetKey}
-            apiKey={API_KEY}
             center={(loc.center as { lat: number; lng: number }) ?? demoRegion.center}
             title={(loc.title as string) ?? demoRegion.trafficTitle}
             theme={darkMode ? 'dark' : 'light'}
@@ -1025,7 +896,6 @@ function HomeContent() {
           <CustomRouteWidget
             key={widgetKey}
             mode="builder"
-            apiKey={API_KEY}
             theme={darkMode ? 'dark' : 'light'}
             darkMode={darkMode}
             accentColor={accentColor}
@@ -1034,7 +904,6 @@ function HomeContent() {
             showBranding={brandingMode !== 'whitelabel'}
             companyName={brandingMode === 'cobranded' ? companyName : undefined}
             companyLogo={sharedCompanyLogo}
-            onBuilderConfigChange={setCustomRouteConfig}
             width={1120}
             height={920}
             title="Coastal Delivery Route"
@@ -1058,7 +927,6 @@ function HomeContent() {
         return (
           <MapillaryStreetViewShowcase
             key={widgetKey}
-            mapquestApiKey={API_KEY}
             darkMode={darkMode}
             accentColor={accentColor}
             fontFamily={fontFamily}
@@ -1072,7 +940,7 @@ function HomeContent() {
       case 'multistop':
         return <MultiStopPlanner key={widgetKey} {...commonProps} {...loc} {...galleryDemoProps} maxStops={50} />;
       case 'listing-tour':
-        return <ListingTourPlanner key={widgetKey} {...commonProps} />;
+        return <ListingTourPlanner key={widgetKey} {...commonProps} {...galleryDemoProps} demoRegionId={demoRegionId} />;
       case 'delivery':
         return <DeliveryETA key={widgetKey} {...commonProps} {...loc} destinationAddress={demoRegion.deliveryDestination} />;
       case 'instacart':
@@ -1123,31 +991,6 @@ function HomeContent() {
   const isMapStylesDemo = activeWidget === 'map-styles';
   const isStreetViewPlayground = activeWidget === 'streetview-showcase';
   const mapStylesShellDark = isMapStylesDemo && isMapStyleBasemapDark(mapStylesSelection);
-
-  // Embed mode: show only the widget without header/menu
-  if (embedMode) {
-    return (
-      <GalleryMapBasemapProvider value={galleryMapBasemap}>
-      <div className="min-h-screen flex items-center justify-center bg-gray-100 p-2 md:p-4">
-        <div
-          className={
-            activeWidget === 'streetview-showcase' ? streetViewShellMaxWidthClass : 'w-full md:w-auto'
-          }
-          ref={widgetMeasureRef}
-          style={{
-            borderRadius:
-              activeWidget === 'streetview-showcase' ? streetViewBorderRadius(borderRadius) : borderRadius,
-            overflow: 'hidden',
-            width: activeWidget === 'streetview-showcase' ? '100%' : 'fit-content',
-            maxWidth: activeWidget === 'streetview-showcase' ? undefined : '100%',
-          }}
-        >
-          {renderWidget()}
-        </div>
-      </div>
-      </GalleryMapBasemapProvider>
-    );
-  }
 
   return (
     <GalleryMapBasemapProvider value={galleryMapBasemap}>
@@ -1413,16 +1256,6 @@ function HomeContent() {
             >
               {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
-            <a
-              href="/embed-guide.html"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`${floatingChromeSecondary} no-underline`}
-              title="Embedding guide for customers"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Embed Guide</span>
-            </a>
             <button
               type="button"
               onClick={() => setShowSettings(true)}
@@ -1446,8 +1279,10 @@ function HomeContent() {
                   <MapStylesGetStylePanel
                     selection={mapStylesSelection}
                     darkMode={mapStylesShellDark}
+                    chromeDarkMode={darkMode}
                     accentColor={accentColor}
                     borderRadius={borderRadius}
+                    frameTopOffsetPx={galleryInfoPanelTabTop}
                     className="w-full min-w-0 xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
                     flyover={{
                       mapRef: mapStylesFlyover.mapRef,
@@ -1470,6 +1305,7 @@ function HomeContent() {
                     trace={truckRouteTrace}
                     darkMode={darkMode}
                     borderRadius={borderRadius}
+                    frameTopOffsetPx={galleryInfoPanelTabTop}
                     className="w-full xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
                   />
                 </div>
@@ -1507,7 +1343,6 @@ function HomeContent() {
                   { id: 'typography', icon: Type, label: 'Typography' },
                   { id: 'shape', icon: Square, label: 'Shape' },
                   { id: 'branding', icon: Building2, label: 'Branding' },
-                  { id: 'embed', icon: Code, label: 'Embed Code' },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -1926,59 +1761,6 @@ function HomeContent() {
                   </div>
                 )}
 
-                {settingsTab === 'embed' && (
-                  <div className="min-w-0">
-                    <h3 className={`font-medium mb-4 ${darkMode ? 'text-white' : 'text-gray-900'}`}>Embed Code</h3>
-                    {embedTarget && (
-                      <div className="mb-4 min-w-0">
-                        <p className={`text-xs font-semibold uppercase tracking-wide mb-2 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                          Preview
-                        </p>
-                        <div
-                          className="overflow-hidden border bg-gray-100 isolate"
-                          style={{
-                            borderRadius: borderRadius || '12px',
-                            borderColor: darkMode ? '#374151' : '#e5e7eb',
-                          }}
-                        >
-                          <iframe
-                            key={embedTarget.src}
-                            src={embedTarget.src}
-                            title="Widget embed preview"
-                            className="w-full block border-0"
-                            style={{ height: embedTarget.previewHeight }}
-                            loading="lazy"
-                            allow="geolocation"
-                          />
-                        </div>
-                      </div>
-                    )}
-                    <div className="relative rounded-lg overflow-hidden bg-gray-900 min-w-0">
-                      <pre className="p-4 text-sm text-gray-300 whitespace-pre-wrap break-all overflow-x-auto max-w-full">
-                        <code>{generateEmbedCode()}</code>
-                      </pre>
-                      <button
-                        onClick={copyEmbedCode}
-                        className="absolute top-2 right-2 flex items-center gap-1 px-3 py-1.5 rounded bg-gray-700 hover:bg-gray-600 text-white text-sm"
-                      >
-                        {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                        {copied ? 'Copied!' : 'Copy'}
-                      </button>
-                    </div>
-                    <p className={`mt-3 text-xs leading-relaxed ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                      Replace <code className="px-1 py-0.5 rounded bg-gray-200 dark:bg-gray-700 text-xs font-mono">YOUR_MAPQUEST_API_KEY</code> with
-                      your own key from{' '}
-                      <a
-                        href="https://developer.mapquest.com"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline hover:text-blue-500"
-                      >
-                        developer.mapquest.com
-                      </a>. All MapQuest API calls (geocoding, directions, map tiles, etc.) will be billed to the provided key.
-                    </p>
-                  </div>
-                )}
               </div>
             </div>
           </div>

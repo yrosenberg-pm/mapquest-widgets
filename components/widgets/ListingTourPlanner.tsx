@@ -16,6 +16,8 @@ import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import WidgetHeader from './WidgetHeader';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
+import { isStopInDemoRegion } from '@/lib/demo/demoRegionBounds';
+import { LISTING_TOUR_DEMO_DAY_SEEDS } from '@/lib/demo/listingTourDemoDays';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 import {
   Plus,
@@ -196,12 +198,13 @@ interface ListingTourPlannerProps extends DemoMapProps {
   /** Gallery shell size — aligned with Custom Route (default 1120×920). */
   width?: number;
   height?: number;
+  galleryAutoLoadDemo?: boolean;
+  galleryDemoResetKey?: number;
 }
 
 const LISTING_TOUR_MAP_MARKER_SIZE: [number, number] = [32, 32];
 const LISTING_TOUR_MAP_MARKER_ANCHOR: [number, number] = [16, 16];
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 function createId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -383,6 +386,8 @@ export default function ListingTourPlanner({
   defaultMapCenter,
   width = 1120,
   height = 920,
+  galleryAutoLoadDemo = false,
+  galleryDemoResetKey = 0,
 }: ListingTourPlannerProps) {
   const [days, setDays] = useState<TourDay[]>(() => defaultTourDays());
   const [activeDayIndex, setActiveDayIndex] = useState(0);
@@ -868,44 +873,16 @@ export default function ListingTourPlanner({
 
   const addDemoTourStops = useCallback(() => {
     const { fri, sat, sun } = nextFridaySaturdaySundayISO();
-    setDays([
-      {
+    const dates = [fri, sat, sun];
+    setDays(
+      LISTING_TOUR_DEMO_DAY_SEEDS.map((daySeed, i) => ({
         id: createId('day'),
         label: '',
-        date: fri,
+        date: dates[i] ?? fri,
         departureTime: '09:00',
-        stops: [
-          demoGeocodedStop('2800 E Observatory Rd, Los Angeles, CA 90027', 34.1184, -118.3004),
-          demoGeocodedStop('6333 W 3rd St, Los Angeles, CA 90036', 34.0716, -118.3577),
-          demoGeocodedStop('6925 Hollywood Blvd, Hollywood, CA 90028', 34.102, -118.3407),
-          demoGeocodedStop('751 Echo Park Ave, Los Angeles, CA 90026', 34.0787, -118.2606),
-          demoGeocodedStop('111 S Grand Ave, Los Angeles, CA 90012', 34.0553, -118.2499),
-        ],
-      },
-      {
-        id: createId('day'),
-        label: '',
-        date: sat,
-        departureTime: '09:00',
-        stops: [
-          demoGeocodedStop('200 Santa Monica Pier, Santa Monica, CA 90401', 34.0089, -118.4973),
-          demoGeocodedStop('1800 Ocean Front Walk, Venice, CA 90291', 33.985, -118.4695),
-          demoGeocodedStop('2 Manhattan Beach Blvd, Manhattan Beach, CA 90266', 33.8847, -118.4109),
-        ],
-      },
-      {
-        id: createId('day'),
-        label: '',
-        date: sun,
-        departureTime: '09:00',
-        stops: [
-          demoGeocodedStop('1200 Getty Center Dr, Los Angeles, CA 90049', 34.078, -118.4741),
-          demoGeocodedStop('1501 Will Rogers State Park Rd, Pacific Palisades, CA 90272', 34.0565, -118.5081),
-          demoGeocodedStop('15255 Palisades Village Ln, Pacific Palisades, CA 90272', 34.0475, -118.5264),
-          demoGeocodedStop('9641 Sunset Blvd, Beverly Hills, CA 90210', 34.0679, -118.4008),
-        ],
-      },
-    ]);
+        stops: daySeed.stops.map((seed) => demoGeocodedStop(seed.address, seed.lat, seed.lng)),
+      })),
+    );
     setActiveDayIndex(0);
     setRouteByDayId({});
     setOriginalRouteByDayId({});
@@ -922,6 +899,14 @@ export default function ListingTourPlanner({
     setShowMoreMenu(false);
     setStaleByDayId({});
   }, []);
+
+  const galleryDemoRecalcScheduledRef = useRef(false);
+
+  useEffect(() => {
+    if (!galleryAutoLoadDemo) return;
+    galleryDemoRecalcScheduledRef.current = true;
+    addDemoTourStops();
+  }, [galleryAutoLoadDemo, galleryDemoResetKey, addDemoTourStops]);
 
   const parseTimeToMinutes = (t: string): number | null => {
     const parts = t.split(':').map(Number);
@@ -1110,15 +1095,29 @@ export default function ListingTourPlanner({
   };
 
   const geocodeStops = async (stopsToGeocode: Stop[]): Promise<Stop[]> => {
+    const boundsRegion = 'los-angeles';
     return Promise.all(
       stopsToGeocode.map(async (stop) => {
-        if (stop.geocoded && stop.lat && stop.lng) return stop;
+        if (
+          stop.geocoded &&
+          stop.lat != null &&
+          stop.lng != null &&
+          isStopInDemoRegion(stop.lat, stop.lng, boundsRegion)
+        ) {
+          return stop;
+        }
         if (!stop.address.trim()) return stop;
         try {
           const result = await geocode(stop.address);
-          if (result?.lat && result?.lng) {
-            return { ...stop, lat: result.lat, lng: result.lng, geocoded: true };
+          const lat = result?.lat;
+          const lng = result?.lng;
+          if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+            return stop;
           }
+          if (!isStopInDemoRegion(lat, lng, boundsRegion)) {
+            return stop;
+          }
+          return { ...stop, lat, lng, geocoded: true };
         } catch {
           /* noop */
         }
@@ -1239,6 +1238,17 @@ export default function ListingTourPlanner({
       setOverviewRecalcAllBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!galleryAutoLoadDemo || !galleryDemoRecalcScheduledRef.current) return;
+    const ready =
+      days.length >= 3 &&
+      days.every((d) => d.stops.filter((s) => s.lat != null && s.lng != null).length >= 2);
+    if (!ready) return;
+    galleryDemoRecalcScheduledRef.current = false;
+    const t = window.setTimeout(() => void recalculateAllDays(), 0);
+    return () => window.clearTimeout(t);
+  }, [galleryAutoLoadDemo, days, recalculateAllDays]);
 
   function normalizeOptimizedSequence(seq: number[], n: number): number[] {
     const nums = (Array.isArray(seq) ? seq : [])
@@ -1669,6 +1679,7 @@ export default function ListingTourPlanner({
               ? 120 + dayIdx
               : 400 + dayIdx;
           return {
+            id: stop.id,
             lat: stop.lat!,
             lng: stop.lng!,
             label: stop.address?.trim() || `Stop ${seq}`,
@@ -1692,6 +1703,7 @@ export default function ListingTourPlanner({
       const seq = String(index + 1);
       const pulse = hoveredStopId === stop.id;
       return {
+        id: stop.id,
         lat: stop.lat!,
         lng: stop.lng!,
         label: stop.address?.trim() || `Stop ${seq}`,
@@ -1963,7 +1975,7 @@ export default function ListingTourPlanner({
       <div className="relative flex flex-col md:flex-row flex-1 min-h-0">
         <div className="relative h-[300px] md:h-full md:flex-1 md:order-2 min-h-0" ref={mapPanelRef}>
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={mapGeoStops.length > 0 ? 10 : 4}
             darkMode={darkMode}

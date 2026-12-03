@@ -45,7 +45,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { MapStylesRecordingFrame } from '@/lib/mapStyles/useMapStylesFlyoverBridge';
 
 interface MapStylesWidgetProps extends DemoMapProps {
-  apiKey: string;
+  apiKey?: string;
   accentColor?: string;
   darkMode?: boolean;
   showBranding?: boolean;
@@ -64,7 +64,7 @@ interface MapStylesWidgetProps extends DemoMapProps {
 const STYLE_STRIP_SCROLL_PX = 172;
 
 export default function MapStylesWidget({
-  apiKey,
+  apiKey = '',
   accentColor = '#2563eb',
   darkMode = false,
   showBranding = true,
@@ -487,7 +487,6 @@ export default function MapStylesWidget({
                 style={{ color: 'var(--text-muted)', background: 'var(--bg-panel)' }}
                 role="status"
               >
-                Add a valid MapQuest API key (NEXT_PUBLIC_MAPQUEST_API_KEY) to load Light and Dark vector styles.
               </div>
             )}
 
@@ -648,7 +647,7 @@ export default function MapStylesWidget({
                     ) : (
                       <MapStylePickerThumbnail
                         entry={entry}
-                        apiKey={apiKey}
+
                         active={active}
                         accentColor={accentColor}
                       />

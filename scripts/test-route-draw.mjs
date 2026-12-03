@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || process.env.MAPQUEST_API_KEY || '';
+const apiKey = process.env.MAPQUEST_API_KEY || '';
 
 const html = `<!DOCTYPE html>
 <html>

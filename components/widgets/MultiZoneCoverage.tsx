@@ -24,7 +24,6 @@ interface MultiZoneCoverageProps extends DemoMapProps {
   borderRadius?: string;
 }
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 const ZONE_COLORS = [
   '#3B82F6', '#8B5CF6', '#EC4899', '#F59E0B', '#10B981',
@@ -535,7 +534,7 @@ export default function MultiZoneCoverage({
           {/* Config map */}
           <div className="flex-1 min-h-[250px] relative">
             <MapQuestMap
-              apiKey={apiKey}
+
               center={configCenter}
               zoom={zones.length === 0 ? 4 : 10}
               darkMode={darkMode}
@@ -605,7 +604,7 @@ export default function MultiZoneCoverage({
               {/* Preview map */}
               <div className="h-[280px] relative">
                 <MapQuestMap
-                  apiKey={apiKey}
+
                   center={previewCenter}
                   zoom={zones.length === 0 ? 4 : 10}
                   darkMode={darkMode}

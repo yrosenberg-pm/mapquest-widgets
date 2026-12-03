@@ -31,7 +31,6 @@ type ValidationResult = {
   message?: string;
 };
 
-const API_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 const US_STATES = [
   { code: 'AL', name: 'Alabama' },
@@ -725,7 +724,7 @@ export default function CheckoutFlowWidget({
 
               <div className="mt-3 rounded-xl overflow-hidden" style={{ height: 240, background: 'var(--bg-panel)' }}>
                 <MapQuestMap
-                  apiKey={API_KEY}
+
                   center={mapCenter}
                   zoom={validation.coords ? 16 : 4}
                   darkMode={darkMode}

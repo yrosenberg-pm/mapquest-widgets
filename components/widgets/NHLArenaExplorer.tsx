@@ -55,7 +55,7 @@ const NHLShield = ({ className = "w-8 h-8" }: { className?: string }) => (
 );
 
 interface NHLArenaExplorerProps extends DemoMapProps {
-  apiKey: string;
+  apiKey?: string;
   accentColor?: string;
   darkMode?: boolean;
   showBranding?: boolean;
@@ -726,7 +726,7 @@ export default function NHLArenaExplorer({
           {/* Map */}
           <div className="h-[280px] md:h-[220px]">
             <MapQuestMap
-              apiKey={apiKey}
+
               center={mapCenter}
               zoom={selectedStadium ? 14 : 4}
               darkMode={darkMode}

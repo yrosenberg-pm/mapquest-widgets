@@ -11,12 +11,11 @@ import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import AddressAutocomplete from '../AddressAutocomplete';
 import WidgetHeader from './WidgetHeader';
-import { geocode, setApiKey } from '@/lib/mapquest';
+import { geocode } from '@/lib/mapquest';
 import { fetchMapillaryImagesNear } from '@/lib/mapillaryClient';
 import { streetViewBorderRadius } from '@/lib/streetViewRadius';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 
-const MAP_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 const MAPILLARY_KEY = process.env.NEXT_PUBLIC_MAPILLARY_ACCESS_TOKEN || '';
 
 const DEFAULT_CENTER = { lat: 38.8977, lng: -77.0365 };
@@ -33,7 +32,6 @@ function formatMapillaryFatalMessage(e: unknown): string {
 }
 
 type Props = {
-  mapquestApiKey?: string;
   mapillaryAccessToken?: string;
   defaultCenter?: { lat: number; lng: number };
   defaultZoom?: number;
@@ -48,7 +46,6 @@ type Props = {
 };
 
 export default function MapillaryStreetViewShowcase({
-  mapquestApiKey = MAP_KEY,
   mapillaryAccessToken = MAPILLARY_KEY,
   defaultCenter = DEFAULT_CENTER,
   defaultZoom = 14,
@@ -60,10 +57,6 @@ export default function MapillaryStreetViewShowcase({
   fontFamily,
   borderRadius,
 }: Props) {
-  useEffect(() => {
-    if (mapquestApiKey) setApiKey(mapquestApiKey);
-  }, [mapquestApiKey]);
-
   const [mapillaryTokenFromApi, setMapillaryTokenFromApi] = useState<string | null>(null);
   const [mapillaryTokenReady, setMapillaryTokenReady] = useState(() => !!mapillaryAccessToken);
 
@@ -246,7 +239,7 @@ export default function MapillaryStreetViewShowcase({
         >
           <MapQuestMap
             className="streetview-showcase-map h-full w-full"
-            apiKey={mapquestApiKey}
+
             center={mapCenter}
             zoom={mapZoom}
             height="100%"

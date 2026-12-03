@@ -204,7 +204,6 @@ function categoryRoundPinSvg(categoryId: string, color: string, isHighlighted: b
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 /** 0–5: calibrated so suburbs with real walkable amenity spread (e.g. 0.3–0.6 mi) land ~3–4, strong urban higher, rural lower. */
 function calculateCategoryScore(pois: POI[], config: CategoryConfig): number {
@@ -794,7 +793,7 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
         {/* Map + Chat overlay - shown first on mobile */}
         <div className="relative h-[300px] w-full min-w-0 md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={location ? 14 : 4}
             darkMode={darkMode}

@@ -10,7 +10,6 @@ import AddressAutocomplete from '../AddressAutocomplete';
 import WidgetHeader from './WidgetHeader';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 interface CommuteTimeCalculatorProps {
   defaultBaseLocation?: string;
@@ -267,7 +266,7 @@ export default function CommuteTimeCalculator({
         {/* Map - shown first on mobile */}
         <div className="h-[300px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={baseCoords && destCoords ? 10 : baseCoords ? 12 : 4}
             darkMode={darkMode}

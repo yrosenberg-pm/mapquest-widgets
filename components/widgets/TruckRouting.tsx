@@ -114,7 +114,6 @@ interface TruckRoutingProps extends DemoMapProps {
   suppressCardElevation?: boolean;
 }
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 // Default vehicle constraints (can be overridden via props)
 const DEFAULT_CONSTRAINTS = {
@@ -1000,7 +999,7 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
               }`}
             >
             <MapQuestMap
-              apiKey={apiKey}
+
               center={mapCenter}
               zoom={mapZoom}
               darkMode={darkMode}

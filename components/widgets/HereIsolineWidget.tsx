@@ -35,7 +35,6 @@ interface HereIsolineWidgetProps extends DemoMapProps {
   onIsolineCalculated?: (polygon: IsolinePolygon) => void;
 }
 
-const mapQuestApiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 const ISOLINE_COLORS: Record<number, string> = {
   5: '#22c55e',
@@ -274,7 +273,7 @@ export default function HereIsolineWidget({
         {/* Map - shown first on mobile */}
         <div className="h-[363px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={mapQuestApiKey}
+
             center={mapCenter}
             zoom={location ? 11 : (defaultMapZoom ?? 13)}
             darkMode={darkMode}

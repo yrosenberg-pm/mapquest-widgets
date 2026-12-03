@@ -185,7 +185,7 @@ export default function EVChargingPlanner({
   fontFamily,
   defaultCenter,
 }: {
-  apiKey: string;
+  apiKey?: string;
   darkMode?: boolean;
   accentColor?: string;
   showBranding?: boolean;
@@ -1786,7 +1786,7 @@ export default function EVChargingPlanner({
         {/* Map */}
         <div className="h-[320px] md:h-auto md:flex-1 md:order-2 relative">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={origin && dest ? 9 : 10}
             darkMode={darkMode}

@@ -1,17 +1,10 @@
-/** When true, map tiles/styles load via `/api/mapquest/resource` (key stays server-side). */
+/** Map tiles/styles always load via `/api/mapquest/resource` (server holds MAPQUEST_API_KEY). */
 export function mapQuestMapsProxyEnabled(): boolean {
-  const v = process.env.NEXT_PUBLIC_MAPQUEST_PROXY_MAPS?.trim().toLowerCase();
-  if (v === '0' || v === 'false' || v === 'off' || v === 'no') return false;
-  if (v === '1' || v === 'true' || v === 'on' || v === 'yes') return true;
-  return process.env.NODE_ENV === 'production';
+  return true;
 }
 
-export function mapQuestMapsReady(apiKey: string | undefined | null): boolean {
-  if (Boolean(apiKey?.trim())) return true;
-  if (mapQuestMapsProxyEnabled()) return true;
-  // Hosted gallery builds: basemaps load via /api/mapquest/resource with MAPQUEST_API_KEY on the host.
-  if (process.env.NODE_ENV === 'production') return true;
-  return false;
+export function mapQuestMapsReady(_apiKey?: string | null): boolean {
+  return mapQuestMapsProxyEnabled();
 }
 
 const MAPQUEST_HOST_PATTERNS = [
@@ -39,15 +32,11 @@ export function stripMapQuestKeyFromUrl(url: string): string {
   return u.toString();
 }
 
-export function mapQuestResourceProxyUrl(targetUrl: string, clientApiKey?: string | null): string {
+export function mapQuestResourceProxyUrl(targetUrl: string, _clientApiKey?: string | null): string {
   const stripped = isMapQuestUpstreamResourceUrl(targetUrl)
     ? stripMapQuestKeyFromUrl(targetUrl)
     : targetUrl;
   const params = new URLSearchParams({ target: stripped });
-  const key = clientApiKey?.trim();
-  if (key && key !== 'YOUR_MAPQUEST_API_KEY') {
-    params.set('apiKey', key);
-  }
   return `/api/mapquest/resource?${params.toString()}`;
 }
 

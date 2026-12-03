@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { getServerMapQuestApiKey } from '@/lib/mapquestServerKey';
 
-const MQ_API_KEY = process.env.MAPQUEST_API_KEY || process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -16,7 +16,9 @@ async function searchPlacesForChat(
   maxResults: number = 10
 ): Promise<Array<{ name: string; distance: number; address?: string }>> {
   try {
-    const url = `https://www.mapquestapi.com/search/v4/place?key=${MQ_API_KEY}&location=${lng},${lat}&sort=distance&q=${encodeURIComponent(query)}&pageSize=${maxResults}`;
+    const key = getServerMapQuestApiKey();
+    if (!key) return [];
+    const url = `https://www.mapquestapi.com/search/v4/place?key=${key}&location=${lng},${lat}&sort=distance&q=${encodeURIComponent(query)}&pageSize=${maxResults}`;
     const res = await fetch(url);
     if (!res.ok) return [];
     const data = await res.json();

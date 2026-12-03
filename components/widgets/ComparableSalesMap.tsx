@@ -1368,7 +1368,7 @@ export default function ComparableSalesMap({
           {/* Map — fills available space, no gap */}
           <div className="relative flex-1" style={{ minHeight: 0 }}>
             <MapQuestMap
-              apiKey={apiKey}
+
               center={
                 subject
                   ? { lat: subject.lat, lng: subject.lng }

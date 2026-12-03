@@ -20,7 +20,7 @@ const JITTER_SPREAD = 0.3;
 const DEMO_MIN_HEIGHT = '760px';
 
 export type TruckRoutingGalleryCommonProps = {
-  apiKey: string;
+  apiKey?: string;
   darkMode: boolean;
   accentColor: string;
   fontFamily: string;

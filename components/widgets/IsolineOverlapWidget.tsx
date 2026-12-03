@@ -34,7 +34,6 @@ type OverlapStats = {
   centerAddress?: string;
 };
 
-const mapQuestApiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 const COLORS = ['#2563EB', '#EF4444', '#10B981', '#A855F7', '#F59E0B'];
 
@@ -537,7 +536,7 @@ export default function IsolineOverlapWidget({
         {/* Map */}
         <div className="h-[387px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={mapQuestApiKey}
+
             center={mapCenter}
             zoom={locations.some((l) => l.lat != null && l.lng != null) ? 11 : 4}
             darkMode={darkMode}

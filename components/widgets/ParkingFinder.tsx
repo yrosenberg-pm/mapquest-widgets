@@ -24,7 +24,6 @@ import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import { geocode, searchPlaces } from '@/lib/mapquest';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
-import { resolveMapWidgetApiKey } from '@/lib/galleryMapApiKey';
 import {
   filterPillBorder,
   prismWidgetThemeProps,
@@ -133,9 +132,7 @@ export default function ParkingFinder({
   fontFamily,
   defaultDestination = '',
   defaultMapCenter,
-  apiKey: apiKeyProp,
 }: ParkingFinderProps) {
-  const apiKey = resolveMapWidgetApiKey(apiKeyProp);
   const [destination, setDestination] = useState(defaultDestination);
   const [destCoords, setDestCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
@@ -363,7 +360,7 @@ export default function ParkingFinder({
         {/* Map */}
         <div className="relative h-[300px] md:h-auto md:w-[55%] md:order-2">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={destCoords ? 15 : 12}
             darkMode={darkMode}

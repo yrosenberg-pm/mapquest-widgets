@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { guardMapQuestResource } from '@/lib/mapquestApiGuard';
 import { assertMapQuestProxyTarget } from '@/lib/mapquestResourceProxy';
 import { getServerMapQuestApiKey } from '@/lib/mapquestServerKey';
 
@@ -16,7 +17,31 @@ function isMapQuestHostedVectorStyle(target: URL): boolean {
   );
 }
 
+function cacheControlForUpstream(target: URL, contentType: string): string {
+  if (isMapQuestHostedVectorStyle(target)) {
+    return 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400';
+  }
+  const p = target.pathname.toLowerCase();
+  const ct = contentType.toLowerCase();
+  if (p.includes('sprite') || p.includes('/font') || p.includes('glyph') || ct.includes('font')) {
+    return 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=3600';
+  }
+  if (
+    p.includes('/tiles/') ||
+    ct.includes('protobuf') ||
+    ct.includes('image/png') ||
+    ct.includes('image/webp') ||
+    ct.includes('application/x-protobuf')
+  ) {
+    return 'public, max-age=604800, s-maxage=604800, stale-while-revalidate=86400';
+  }
+  return 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=600';
+}
+
 async function proxyGet(request: NextRequest) {
+  const denied = guardMapQuestResource(request);
+  if (denied) return denied;
+
   const { searchParams } = new URL(request.url);
   const target = searchParams.get('target');
   if (!target) {
@@ -33,14 +58,10 @@ async function proxyGet(request: NextRequest) {
     );
   }
 
-  const clientKey = searchParams.get('apiKey')?.trim();
-  const apiKey = getServerMapQuestApiKey(clientKey);
+  const apiKey = getServerMapQuestApiKey();
   if (!apiKey) {
     return NextResponse.json(
-      {
-        error:
-          'API key not configured on server. Set MAPQUEST_API_KEY (preferred) or NEXT_PUBLIC_MAPQUEST_API_KEY in the host environment.',
-      },
+      { error: 'API key not configured on server. Set MAPQUEST_API_KEY in the host environment.' },
       { status: 500 },
     );
   }
@@ -69,10 +90,8 @@ async function proxyGet(request: NextRequest) {
 
   const headers = new Headers();
   headers.set('Content-Type', contentType);
-  if (upstreamRes.ok && vectorStyle) {
-    headers.set('Cache-Control', 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=3600');
-  } else if (upstreamRes.ok && !contentType.includes('json')) {
-    headers.set('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+  if (upstreamRes.ok) {
+    headers.set('Cache-Control', cacheControlForUpstream(parsed, contentType));
   } else {
     headers.set('Cache-Control', 'private, no-store');
   }

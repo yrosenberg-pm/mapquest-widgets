@@ -176,7 +176,6 @@ function minutesUntil(iso: string): number {
   }
 }
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 export default function PublicTransitDepartures({
   accentColor = '#8B5CF6',
@@ -480,7 +479,7 @@ export default function PublicTransitDepartures({
         {/* Map */}
         <div className="relative h-[308px] md:h-auto md:w-[55%] md:order-2">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={location ? 15 : 12}
             darkMode={darkMode}

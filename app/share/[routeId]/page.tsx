@@ -50,7 +50,6 @@ interface DriverPosition {
   timeElapsed: number; // minutes
 }
 
-const API_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 // URL-safe base64 decode
 function urlSafeBase64Decode(str: string): string {
@@ -768,7 +767,7 @@ export default function ShareRoutePage() {
           <div className="md:col-span-2 order-first md:order-last">
             <div className="bg-white rounded-2xl shadow-lg overflow-hidden md:sticky md:top-24 h-[300px] sm:h-[400px] md:h-[700px]">
               <MapQuestMap
-                apiKey={API_KEY}
+
                 center={mapCenter}
                 zoom={stops.length > 0 ? 11 : 4}
                 darkMode={darkMode}

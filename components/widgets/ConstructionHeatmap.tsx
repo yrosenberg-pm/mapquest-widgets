@@ -254,7 +254,7 @@ export default function ConstructionHeatmap({
   defaultCoords = null,
   defaultMapCenter,
 }: {
-  apiKey: string;
+  apiKey?: string;
   darkMode?: boolean;
   accentColor?: string;
   showBranding?: boolean;
@@ -773,7 +773,7 @@ export default function ConstructionHeatmap({
         {/* Map */}
         <div className="h-[320px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={coords ? 13 : 11}
             darkMode={darkMode}

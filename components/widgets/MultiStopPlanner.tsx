@@ -168,7 +168,6 @@ interface MultiStopPlannerProps extends DemoMapProps {
   galleryDemoResetKey?: number;
 }
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 /** 1-based index of a stop in the full planner list (matches sidebar order). */
 function listStopSequenceNumber(allStops: Stop[], stop: Stop): number {
@@ -1067,7 +1066,7 @@ export default function MultiStopPlanner({
         {/* Map - shown first on mobile */}
         <div className="relative h-[300px] md:h-auto md:flex-1 md:order-2" ref={mapPanelRef}>
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={validStops.length > 0 ? 10 : 4}
             darkMode={darkMode}

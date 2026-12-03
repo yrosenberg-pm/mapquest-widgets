@@ -4,7 +4,6 @@ export const US_MAP_CENTER = { lat: 39.8283, lng: -98.5795 };
 export type DemoGalleryMapType = 'map' | 'dark' | 'satellite' | 'hybrid';
 
 export type DemoMapProps = {
-  apiKey?: string;
   defaultMapCenter?: { lat: number; lng: number };
   defaultMapZoom?: number;
   demoRegionId?: string;

@@ -10,13 +10,13 @@ import { Map as MaplibreMap } from 'maplibre-gl';
 
 type Props = {
   entry: MapStyleConfigEntry;
-  apiKey: string;
+  apiKey?: string;
   active?: boolean;
   accentColor?: string;
 };
 
 /** Small live style preview for the layer picker (lazy-mounted when visible). */
-export default function MapStylePickerThumbnail({ entry, apiKey, active, accentColor = '#2563eb' }: Props) {
+export default function MapStylePickerThumbnail({ entry, apiKey = '', active, accentColor = '#2563eb' }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MaplibreMap | null>(null);
   const [visible, setVisible] = useState(false);

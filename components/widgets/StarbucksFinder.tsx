@@ -9,7 +9,6 @@ import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import AddressAutocomplete from '../AddressAutocomplete';
 import WidgetHeader from './WidgetHeader';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
-import { resolveMapWidgetApiKey } from '@/lib/galleryMapApiKey';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 
 interface StarbucksLocation {
@@ -56,9 +55,7 @@ export default function StarbucksFinder({
   autoDetectLocation = true,
   defaultMapCenter,
   onStoreSelect,
-  apiKey: apiKeyProp,
 }: StarbucksFinderProps) {
-  const apiKey = resolveMapWidgetApiKey(apiKeyProp);
   const [searchQuery, setSearchQuery] = useState('');
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(
     autoDetectLocation ? null : defaultLocation,
@@ -377,7 +374,7 @@ export default function StarbucksFinder({
         {/* Map - shown first on mobile */}
         <div className="min-w-0 h-[300px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={mapZoom}
             minZoom={12}

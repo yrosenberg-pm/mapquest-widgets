@@ -14,7 +14,6 @@ import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 import type { DemoGalleryMapType } from '@/lib/demo/mapDefaults';
 
 export interface TrafficWidgetProps {
-  apiKey: string;
   center: { lat: number; lng: number };
   title?: string;
   zoom?: number; // default: 11
@@ -283,14 +282,12 @@ function normalizeIncidents(raw: any[], center: { lat: number; lng: number }): N
 }
 
 async function fetchIncidentsByBbox(opts: {
-  apiKey: string;
   centerForDistance: { lat: number; lng: number };
   bbox: { lat1: number; lng1: number; lat2: number; lng2: number };
   filters: string[];
   cacheTtlMs: number;
 }): Promise<{ incidents: NormalizedIncident[]; ts: number }> {
   const key = JSON.stringify({
-    apiKey: opts.apiKey,
     bbox: [opts.bbox.lat1, opts.bbox.lng1, opts.bbox.lat2, opts.bbox.lng2],
     filters: opts.filters,
   });
@@ -307,7 +304,6 @@ async function fetchIncidentsByBbox(opts: {
     `${opts.bbox.lat1},${opts.bbox.lng1},${opts.bbox.lat2},${opts.bbox.lng2}`,
   );
   url.searchParams.set('filters', opts.filters.join(','));
-  if (opts.apiKey?.trim()) url.searchParams.set('apiKey', opts.apiKey);
 
   const res = await fetch(url.toString());
   if (!res.ok) throw new Error(`Traffic incidents request failed (${res.status})`);
@@ -758,7 +754,6 @@ async function fetchRoutePolyline(opts: {
 }
 
 export default function LiveTrafficWidget({
-  apiKey,
   center,
   title = 'Live Traffic',
   zoom = DEFAULT_ZOOM,
@@ -1138,12 +1133,6 @@ export default function LiveTrafficWidget({
   }
 
   async function load() {
-    if (!apiKey) {
-      setError('Missing MapQuest API key.');
-      setLoading(false);
-      return;
-    }
-
     setError(null);
     setRefreshing(true);
     try {
@@ -1158,7 +1147,6 @@ export default function LiveTrafficWidget({
           : areaCenter;
 
       const r = await fetchIncidentsByBbox({
-        apiKey,
         centerForDistance,
         bbox,
         filters,
@@ -1187,7 +1175,7 @@ export default function LiveTrafficWidget({
     setLoading(true);
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiKey, areaCenter.lat, areaCenter.lng, z, filters.join('|'), mode, routeState.status, hasSearched]);
+  }, [areaCenter.lat, areaCenter.lng, z, filters.join('|'), mode, routeState.status, hasSearched]);
 
   useEffect(() => {
     if (mode === 'area' && !hasSearched) return;
@@ -1196,7 +1184,7 @@ export default function LiveTrafficWidget({
     }, refreshMs);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshMs, apiKey, areaCenter.lat, areaCenter.lng, z, filters.join('|'), mode, routeState.status, hasSearched]);
+  }, [refreshMs, areaCenter.lat, areaCenter.lng, z, filters.join('|'), mode, routeState.status, hasSearched]);
 
   const widgetH = Math.max(520, Math.round(height));
   const widgetW = isFiniteNumber(width) ? Math.max(280, Math.round(width)) : undefined;
@@ -1275,7 +1263,6 @@ export default function LiveTrafficWidget({
   }, [severityFilter, list, selectedId]);
 
   const calcRoute = async () => {
-    if (!apiKey) return;
     if (!routeFromLL || !routeToLL) {
       setRouteState({ status: 'error', message: 'Pick both a start and end location.' });
       return;
@@ -1425,7 +1412,7 @@ export default function LiveTrafficWidget({
             {/** Otherwise (route not built yet), keep the map focused on the selected incident. */}
             {/** Area mode always shows incident markers. */}
             <MapQuestMap
-              apiKey={apiKey}
+
               center={initialCenterRef.current}
               zoom={z}
               darkMode={isDark}

@@ -370,7 +370,7 @@ export default function TruckRouteFleetView({
           </div>
         )}
         <MapQuestMap
-          apiKey={apiKey}
+
           center={{ lat: 47.6101, lng: -122.2015 }}
           zoom={12}
           height="100%"

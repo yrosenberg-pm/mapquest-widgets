@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Copy, Loader2, Terminal } from 'lucide-react';
+import { Check, ChevronRight, Copy, Loader2, Terminal } from 'lucide-react';
+import GalleryCollapsibleInfoPanel from '@/components/gallery/GalleryCollapsibleInfoPanel';
 import { buildTruckRouteApiLog, type TruckRouteTraceState } from '@/lib/truckRoutePlannerTrace';
 
 export default function TruckRoutePlannerApiPanel({
@@ -9,14 +10,17 @@ export default function TruckRoutePlannerApiPanel({
   darkMode = false,
   borderRadius = '1rem',
   className = '',
+  frameTopOffsetPx = 0,
 }: {
   trace: TruckRouteTraceState;
   darkMode?: boolean;
   borderRadius?: string;
   className?: string;
+  frameTopOffsetPx?: number;
 }) {
   const [copied, setCopied] = useState(false);
   const [pulseStep, setPulseStep] = useState(0);
+  const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
     if (!trace.loading) {
@@ -48,30 +52,20 @@ export default function TruckRoutePlannerApiPanel({
   const textMuted = darkMode ? '#94a3b8' : '#64748b';
   const accent = darkMode ? '#38bdf8' : '#0054A6';
 
-  return (
-    <aside
-      className={`border shadow-xl overflow-hidden flex flex-col ${className}`}
-      style={{
-        background: shellBg,
-        borderColor: shellBorder,
-        borderRadius,
-        minHeight: 600,
-        maxHeight: 'min(1020px, calc(100vh - 80px))',
-      }}
-      aria-label="MapQuest API trace"
+  const header = (
+    <div
+      className="px-4 py-3 flex items-center justify-between gap-3 border-b"
+      style={{ borderColor: shellBorder, background: darkMode ? '#1e293b' : '#fff' }}
     >
-      <div
-        className="px-4 py-3 flex items-center justify-between gap-3 border-b"
-        style={{ borderColor: shellBorder, background: darkMode ? '#1e293b' : '#fff' }}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <Terminal className="w-4 h-4 flex-shrink-0" style={{ color: accent }} />
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold truncate" style={{ color: textMain }}>
-              API calls
-            </h3>
-          </div>
+      <div className="flex items-center gap-2 min-w-0">
+        <Terminal className="w-4 h-4 flex-shrink-0" style={{ color: accent }} />
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold truncate" style={{ color: textMain }}>
+            API calls
+          </h3>
         </div>
+      </div>
+      <div className="flex items-center gap-1.5 flex-shrink-0">
         <button
           type="button"
           onClick={copyLog}
@@ -82,8 +76,38 @@ export default function TruckRoutePlannerApiPanel({
           {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
           {copied ? 'Copied' : 'Copy'}
         </button>
+        <button
+          type="button"
+          onClick={() => setCollapsed(true)}
+          className="p-1.5 rounded-md transition-colors"
+          style={{ color: textMuted }}
+          title="Collapse panel"
+          aria-label="Collapse API details panel"
+        >
+          <ChevronRight className="w-4 h-4" aria-hidden />
+        </button>
       </div>
+    </div>
+  );
 
+  return (
+    <GalleryCollapsibleInfoPanel
+      collapsed={collapsed}
+      onExpand={() => setCollapsed(false)}
+      frameTopOffsetPx={frameTopOffsetPx}
+      darkMode={darkMode}
+      wrapperClassName={className}
+      ariaLabel="MapQuest API trace"
+      asideClassName="border shadow-xl overflow-hidden flex flex-col w-full min-w-0"
+      asideStyle={{
+        background: shellBg,
+        borderColor: shellBorder,
+        borderRadius,
+        minHeight: 600,
+        maxHeight: 'min(1020px, calc(100vh - 80px))',
+      }}
+      header={header}
+    >
       <div className="p-4 space-y-3 flex-1 overflow-y-auto prism-scrollbar">
         {trace.loading ? (
           <div className="space-y-3">
@@ -152,6 +176,6 @@ export default function TruckRoutePlannerApiPanel({
           </div>
         )}
       </div>
-    </aside>
+    </GalleryCollapsibleInfoPanel>
   );
 }

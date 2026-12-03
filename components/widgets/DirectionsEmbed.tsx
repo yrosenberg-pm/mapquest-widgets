@@ -68,7 +68,6 @@ interface DirectionsEmbedProps extends DemoMapProps {
   galleryDemoResetKey?: number;
 }
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 /** Same key as Route Weather so favorites sync between widgets. */
 const DIRECTIONS_FAVORITES_KEY = 'mq-route-weather-favorite-places';
@@ -1025,7 +1024,7 @@ export default function DirectionsEmbed({
         {/* Map */}
         <div className="relative h-[330px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={fromCoords || toCoords ? 4 : (defaultMapZoom ?? 13)}
             darkMode={darkMode}

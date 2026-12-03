@@ -65,7 +65,6 @@ const CarrotIcon = ({ className, size = 24 }: { className?: string; size?: numbe
   </svg>
 );
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 // Mock shopper names
 const SHOPPER_NAMES = ['Maria', 'James', 'Ashley', 'Michael', 'Sarah', 'David', 'Emily', 'Chris'];
@@ -405,7 +404,7 @@ export default function InstacartDeliveryETA({
           {/* Map */}
           <div className="mx-4 mt-3 rounded-xl overflow-hidden" style={{ height: '200px' }}>
             <MapQuestMap
-              apiKey={apiKey}
+
               center={mapCenter}
               zoom={14}
               darkMode={darkMode}

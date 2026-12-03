@@ -20,15 +20,9 @@ export function vectorThemeForBasemap(tileType: MapQuestTileType): MapQuestVecto
   return tileType === 'dark' ? 'dark' : 'light';
 }
 
-export function resolveMapQuestVectorStyleUrl(apiKey: string, theme: MapQuestVectorTheme): string {
+export function resolveMapQuestVectorStyleUrl(_apiKey: string, theme: MapQuestVectorTheme): string {
   const base = `https://www.mapquestapi.com/styles/v1/${theme}`;
-  const proxyStyle =
-    mapQuestMapsProxyEnabled() ||
-    (process.env.NODE_ENV === 'production' && !apiKey?.trim());
-  if (proxyStyle) {
-    return mapQuestResourceProxyUrl(base, apiKey || null);
-  }
-  return `${base}?key=${encodeURIComponent(apiKey)}`;
+  return mapQuestResourceProxyUrl(base);
 }
 
 /** Map style for MapLibre init or full style replacement (vector URL or raster StyleSpec). */
@@ -53,16 +47,10 @@ const TILE_STYLE_PATH: Record<MapQuestTileType, string> = {
 
 const SUBDOMAINS = ['a', 'b', 'c', 'd'];
 
-function mapQuestTileUrls(apiKey: string, stylePath: string): string[] {
-  const useProxy =
-    mapQuestMapsProxyEnabled() ||
-    (process.env.NODE_ENV === 'production' && !apiKey?.trim());
-  return SUBDOMAINS.map((sub) => {
-    const raw = `https://${sub}.tiles.mapquest.com/render/latest/${stylePath}/{z}/{x}/{y}/256/png`;
-    // Keep {z}/{x}/{y} literal — MapLibre substitutes before transformRequest proxies.
-    if (useProxy) return raw;
-    return `${raw}?key=${encodeURIComponent(apiKey)}`;
-  });
+function mapQuestTileUrls(_apiKey: string, stylePath: string): string[] {
+  return SUBDOMAINS.map(
+    (sub) => `https://${sub}.tiles.mapquest.com/render/latest/${stylePath}/{z}/{x}/{y}/256/png`,
+  );
 }
 
 /** Resolve basemap tile type from MapQuestMap props (matches legacy Leaflet logic). */

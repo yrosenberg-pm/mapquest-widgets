@@ -3,17 +3,11 @@
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
-import { setApiKey } from '@/lib/mapquest';
 import TruckRoutePlanner from '@/components/widgets/TruckRoutePlanner';
 import { ZONAR_BRAND } from '@/lib/truckRoutePlannerTrace';
 
-const ENV_API_KEY = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
-
 function TruckRoutePlannerEmbedInner() {
   const searchParams = useSearchParams();
-
-  const clientKey = searchParams.get('apiKey') || ENV_API_KEY;
-  if (clientKey) setApiKey(clientKey);
 
   const darkMode = searchParams.get('darkMode') === '1' || searchParams.get('theme') === 'dark';
   const accentColor = searchParams.get('accentColor') || ZONAR_BRAND.accentColor;
@@ -25,7 +19,6 @@ function TruckRoutePlannerEmbedInner() {
 
   return (
     <TruckRoutePlanner
-      apiKey={clientKey}
       darkMode={darkMode}
       accentColor={accentColor}
       fontFamily={fontFamily}

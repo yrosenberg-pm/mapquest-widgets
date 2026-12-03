@@ -3,7 +3,6 @@
  */
 
 import { pointToLineDistance, lineString } from '@turf/turf';
-import { getApiKey } from './mapquest';
 import {
   buildTrafficRouteSegments,
   type RouteLeg,
@@ -83,9 +82,7 @@ type FlowEdge = {
 };
 
 function proxyUrl(params: URLSearchParams): string {
-  const qs = params.toString();
-  const key = getApiKey();
-  return key ? `/api/mapquest?${qs}&apiKey=${encodeURIComponent(key)}` : `/api/mapquest?${qs}`;
+  return `/api/mapquest?${params.toString()}`;
 }
 
 function coverageDegrees(sidePixels: number, mapScale: number): number {

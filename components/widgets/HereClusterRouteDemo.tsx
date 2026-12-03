@@ -35,7 +35,6 @@ import {
 } from '@/lib/clusterMapMarkers';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 
-const mapQuestApiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 const POINT_COUNTS = [250, 1000, 2000, 5000] as const;
 const METRO_ZOOM = 11;
@@ -804,7 +803,7 @@ export default function HereClusterRouteDemo({
     <div className={mapWrapClass}>
       <MapQuestMap
         key={mapKey}
-        apiKey={mapQuestApiKey}
+
         center={{ lat: viewMetro.lat, lng: viewMetro.lng }}
         zoom={METRO_ZOOM}
         minZoom={3}

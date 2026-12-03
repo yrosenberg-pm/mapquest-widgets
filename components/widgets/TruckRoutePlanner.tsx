@@ -704,7 +704,7 @@ export default function TruckRoutePlanner({
       </div>
 
       {plannerMode === 'fleet' ? (
-        <TruckRouteFleetView apiKey={apiKey} accentColor={accentColor} darkMode={darkMode} departure={departure} />
+        <TruckRouteFleetView accentColor={accentColor} darkMode={darkMode} departure={departure} />
       ) : (
       <div className="flex flex-col md:flex-row md:h-[720px]">
         <div
@@ -1036,7 +1036,7 @@ export default function TruckRoutePlanner({
             </div>
           )}
           <MapQuestMap
-            apiKey={apiKey}
+
             center={{ lat: 47.6101, lng: -122.2015 }}
             zoom={12}
             height="100%"

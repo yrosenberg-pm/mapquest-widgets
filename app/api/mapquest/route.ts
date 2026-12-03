@@ -1,6 +1,7 @@
 // app/api/mapquest/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { searchV2MatchesFilter } from '@/lib/mapquestPoiMatch';
+import { guardMapQuestApi } from '@/lib/mapquestApiGuard';
 import { getServerMapQuestApiKey } from '@/lib/mapquestServerKey';
 
 /** Search v4 /place often returns [] for standard developer keys; v2 radius + mqap.ntpois returns POIs. Response normalized to v4-style `{ results }`. */
@@ -262,14 +263,15 @@ async function fetchNtpoisRadiusRaw(
 }
 
 export async function GET(request: NextRequest) {
+  const denied = guardMapQuestApi(request);
+  if (denied) return denied;
+
   const { searchParams } = new URL(request.url);
 
-  // Customer-provided key (via embed URL) takes precedence over server env key
-  const clientKey = searchParams.get('apiKey');
-  const apiKey = getServerMapQuestApiKey(clientKey);
+  const apiKey = getServerMapQuestApiKey();
 
   if (!apiKey) {
-    return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
+    return NextResponse.json({ error: 'API key not configured. Set MAPQUEST_API_KEY on the server.' }, { status: 500 });
   }
 
   const endpoint = searchParams.get('endpoint');
@@ -277,8 +279,6 @@ export async function GET(request: NextRequest) {
   if (!endpoint || !ENDPOINTS[endpoint]) {
     return NextResponse.json({ error: 'Invalid endpoint' }, { status: 400 });
   }
-
-  console.log('API Key loaded:', apiKey ? 'Yes (client-provided: ' + !!clientKey + ')' : 'No');
 
   try {
     let url: string;
@@ -635,8 +635,10 @@ export async function GET(request: NextRequest) {
 /** Truck routing v2 — POST JSON `{ locations: string[], options }` with address strings only. */
 async function handleTruckRoutePost(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const clientKey = searchParams.get('apiKey');
-  const apiKey = getServerMapQuestApiKey(clientKey);
+  const denied = guardMapQuestApi(request);
+  if (denied) return denied;
+
+  const apiKey = getServerMapQuestApiKey();
 
   if (!apiKey) {
     return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
@@ -688,6 +690,9 @@ async function handleTruckRoutePost(request: NextRequest) {
 
 // Also support POST for widgets that need it
 export async function POST(request: NextRequest) {
+  const denied = guardMapQuestApi(request);
+  if (denied) return denied;
+
   const { searchParams } = new URL(request.url);
   const endpoint = searchParams.get('endpoint');
 
@@ -705,7 +710,7 @@ export async function POST(request: NextRequest) {
 
   if (endpoint === 'directions') {
     try {
-      const apiKey = getServerMapQuestApiKey(searchParams.get('apiKey'));
+      const apiKey = getServerMapQuestApiKey();
       if (!apiKey) {
         return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
       }
@@ -729,7 +734,7 @@ export async function POST(request: NextRequest) {
 
   if (endpoint === 'routematrix') {
     try {
-      const apiKey = getServerMapQuestApiKey(searchParams.get('apiKey'));
+      const apiKey = getServerMapQuestApiKey();
       if (!apiKey) {
         return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
       }
@@ -753,7 +758,7 @@ export async function POST(request: NextRequest) {
 
   if (endpoint === 'fleet-optimized-route') {
     try {
-      const apiKey = getServerMapQuestApiKey(searchParams.get('apiKey'));
+      const apiKey = getServerMapQuestApiKey();
       if (!apiKey) {
         return NextResponse.json({ error: 'API key not configured' }, { status: 500 });
       }

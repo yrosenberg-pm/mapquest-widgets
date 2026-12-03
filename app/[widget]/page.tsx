@@ -10,7 +10,7 @@ import {
 } from '@/lib/mapStyles/config';
 import { useMapStylesFlyoverBridge } from '@/lib/mapStyles/useMapStylesFlyoverBridge';
 import { Loader2 } from 'lucide-react';
-import { setApiKey, setSearchContext } from '@/lib/mapquest';
+import { setSearchContext } from '@/lib/mapquest';
 import { searchCountryCodesForRegion } from '@/lib/demo/searchCountryBias';
 import { streetViewShellMaxWidthClass } from '@/lib/streetViewLayout';
 import { streetViewBorderRadius } from '@/lib/streetViewRadius';
@@ -51,10 +51,7 @@ import {
   MapStylesWidget,
 } from '@/components/widgets';
 
-import { getGalleryMapApiKey } from '@/lib/galleryMapApiKey';
 import { prefetchMapQuestVectorStyles } from '@/lib/mapquestVectorPrefetch';
-
-const ENV_API_KEY = getGalleryMapApiKey();
 
 // Valid widget IDs
 const VALID_WIDGETS = [
@@ -105,7 +102,6 @@ export default function WidgetPage() {
   const [companyName, setCompanyName] = useState('');
   const [companyLogo, setCompanyLogo] = useState('');
   const [demoRegionId, setDemoRegionId] = useState(DEFAULT_DEMO_REGION_ID);
-  const [effectiveApiKey, setEffectiveApiKey] = useState(ENV_API_KEY);
   const [mounted, setMounted] = useState(false);
   const [mapStylesSelection, setMapStylesSelection] = useState<MapStyleConfigEntry | null>(null);
   const handleMapStyleSelection = useCallback((entry: MapStyleConfigEntry) => {
@@ -122,14 +118,7 @@ export default function WidgetPage() {
 
   // Load dark mode preference
   useEffect(() => {
-    // Customer-provided API key flows to MapQuestMap (tiles) and lib/mapquest.ts (proxy calls)
-    const urlApiKey = searchParams.get('apiKey');
-    if (urlApiKey) {
-      setApiKey(urlApiKey);
-      setEffectiveApiKey(urlApiKey);
-    }
-
-    // URL params take priority (so iframe embeds are self-contained)
+    // URL params take priority for presentation (theme, branding, demo region)
     try {
       const pDark = searchParams.get('darkMode');
       const pAccent = searchParams.get('accentColor');
@@ -149,7 +138,7 @@ export default function WidgetPage() {
       if (pCompanyLogo) setCompanyLogo(pCompanyLogo);
       if (pDemoRegion && DEMO_REGIONS.some((r) => r.id === pDemoRegion)) setDemoRegionId(pDemoRegion);
     } catch (e) {
-      console.error('Failed to load embed URL params:', e);
+      console.error('Failed to load widget URL params:', e);
     }
 
     try {
@@ -172,7 +161,7 @@ export default function WidgetPage() {
       console.error('Failed to load preferences:', e);
     }
     setMounted(true);
-    prefetchMapQuestVectorStyles(ENV_API_KEY);
+    prefetchMapQuestVectorStyles();
   }, [searchParams]);
 
   useEffect(() => {
@@ -261,7 +250,6 @@ export default function WidgetPage() {
   const locationProps = getWidgetLocationProps(widgetId, demoRegionId);
 
   const commonProps: DemoMapProps & {
-    apiKey: string;
     darkMode: boolean;
     accentColor: string;
     fontFamily: string;
@@ -270,7 +258,6 @@ export default function WidgetPage() {
     companyName: string | undefined;
     companyLogo: string | undefined;
   } = {
-    apiKey: effectiveApiKey,
     darkMode,
     accentColor,
     fontFamily,
@@ -317,7 +304,6 @@ export default function WidgetPage() {
         return (
           <LiveTrafficWidget
             key={widgetKey}
-            apiKey={effectiveApiKey}
             center={(loc.center as { lat: number; lng: number }) ?? demoRegion.center}
             title={(loc.title as string) ?? demoRegion.trafficTitle}
             theme={darkMode ? 'dark' : 'light'}
@@ -334,7 +320,6 @@ export default function WidgetPage() {
         return (
           <CustomRouteWidget
             mode="builder"
-            apiKey={effectiveApiKey}
             theme={darkMode ? 'dark' : 'light'}
             darkMode={darkMode}
             accentColor={accentColor}
@@ -409,7 +394,6 @@ export default function WidgetPage() {
         return (
           <MapillaryStreetViewShowcase
             key={widgetKey}
-            mapquestApiKey={effectiveApiKey}
             darkMode={darkMode}
             accentColor={accentColor}
             fontFamily={fontFamily}

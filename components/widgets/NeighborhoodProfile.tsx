@@ -824,7 +824,7 @@ export default function NeighborhoodProfile({
         {/* Map panel — 60% */}
         <div className="h-[360px] md:h-auto md:order-2 relative" style={{ flex: '0 0 60%', maxWidth: '60%' }}>
           <MapQuestMap
-            apiKey={apiKey}
+
             center={resolveMapCenter(center, defaultMapCenter)}
             zoom={center ? 14 : 4}
             darkMode={darkMode}

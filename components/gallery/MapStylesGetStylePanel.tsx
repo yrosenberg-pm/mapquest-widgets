@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Check, Code, Copy } from 'lucide-react';
+import { Check, ChevronRight, Code, Copy } from 'lucide-react';
+import GalleryCollapsibleInfoPanel from '@/components/gallery/GalleryCollapsibleInfoPanel';
 import { WidgetButton } from '@/components/widgets/WidgetShell';
 import {
   DEFAULT_MAP_STYLE_ID,
@@ -20,16 +21,23 @@ export default function MapStylesGetStylePanel({
   borderRadius = '16px',
   className = '',
   flyover,
+  frameTopOffsetPx = 0,
+  chromeDarkMode,
 }: {
   selection: MapStyleConfigEntry | null;
   darkMode?: boolean;
+  /** Gallery canvas chrome (top bar); defaults to `darkMode`. */
+  chromeDarkMode?: boolean;
   accentColor?: string;
   borderRadius?: string;
   className?: string;
   flyover?: MapStylesFlyoverPanelProps;
+  frameTopOffsetPx?: number;
 }) {
+  const toggleDarkMode = chromeDarkMode ?? darkMode;
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   const entry = selection ?? getMapStyleEntry(DEFAULT_MAP_STYLE_ID)!;
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://widgets.mapquest.com';
@@ -51,28 +59,45 @@ export default function MapStylesGetStylePanel({
     }
   };
 
+  const header = (
+    <button
+      type="button"
+      className="prism-header w-full flex items-center gap-2 text-left hover:brightness-[0.98] transition-colors"
+      style={{ padding: '12px 16px' }}
+      onClick={() => setCollapsed(true)}
+      aria-expanded
+      title="Collapse style panel"
+    >
+      <Code className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--brand-primary)' }} aria-hidden />
+      <h3
+        className="prism-header-title text-sm font-semibold flex-1 min-w-0 truncate"
+        style={{ fontSize: '14px', lineHeight: '20px' }}
+      >
+        {entry.name}
+      </h3>
+      <ChevronRight className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />
+    </button>
+  );
+
   return (
-    <aside
-      {...prismWidgetThemeProps(darkMode)}
-      className={`prism-widget border overflow-hidden flex flex-col ${className}`}
-      style={{
+    <GalleryCollapsibleInfoPanel
+      collapsed={collapsed}
+      onExpand={() => setCollapsed(false)}
+      frameTopOffsetPx={frameTopOffsetPx}
+      darkMode={toggleDarkMode}
+      wrapperClassName={className}
+      ariaLabel={`Map style: ${entry.name}`}
+      asideProps={prismWidgetThemeProps(darkMode)}
+      asideClassName="prism-widget border overflow-hidden flex flex-col w-full min-w-0"
+      asideStyle={{
         '--brand-primary': accentColor,
         borderRadius,
         minHeight: 520,
         maxHeight: 'min(960px, calc(100svh - 48px))',
         boxShadow: 'var(--elevation-high)',
       } as React.CSSProperties}
-      aria-label="Get this map style"
+      header={header}
     >
-      <div
-        className="prism-header px-4 py-3 flex items-center gap-2"
-        style={{ padding: '12px 16px' }}
-      >
-        <Code className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--brand-primary)' }} aria-hidden />
-        <h3 className="prism-header-title text-sm font-semibold" style={{ fontSize: '14px', lineHeight: '20px' }}>
-          Get this style · {entry.name}
-        </h3>
-      </div>
       <div
         className="flex-1 overflow-y-auto p-4 prism-scrollbar"
         style={{ background: 'var(--bg-widget)', color: 'var(--text-main)' }}
@@ -148,6 +173,6 @@ export default function MapStylesGetStylePanel({
           {codeSample}
         </pre>
       </div>
-    </aside>
+    </GalleryCollapsibleInfoPanel>
   );
 }

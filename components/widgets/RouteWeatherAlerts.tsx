@@ -31,7 +31,6 @@ import WidgetHeader from './WidgetHeader';
 import CollapsibleSection from './CollapsibleSection';
 import { geocode as mqGeocode, searchAhead } from '@/lib/mapquest';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
-import { resolveMapWidgetApiKey } from '@/lib/galleryMapApiKey';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 
 type Severity = 'warning' | 'watch' | 'advisory';
@@ -786,7 +785,6 @@ export default function RouteWeatherAlerts({
   defaultDestination = '',
   defaultMapCenter,
   defaultMapZoom,
-  apiKey: apiKeyProp,
 }: {
   accentColor?: string;
   darkMode?: boolean;
@@ -797,7 +795,6 @@ export default function RouteWeatherAlerts({
   defaultPlace?: string;
   defaultDestination?: string;
 } & DemoMapProps) {
-  const mapApiKey = resolveMapWidgetApiKey(apiKeyProp);
   const [placeText, setPlaceText] = useState(defaultPlace);
   const [place, setPlace] = useState<PlaceSelection | null>(null);
   const [destText, setDestText] = useState(defaultDestination);
@@ -1621,7 +1618,7 @@ export default function RouteWeatherAlerts({
         {/* Map */}
         <div className="relative h-[320px] md:h-auto md:w-[60%] md:order-2">
           <MapQuestMap
-            apiKey={mapApiKey}
+
             center={mapCenter}
             zoom={place && !dest ? 9 : 4}
             // Let the directions polyline drive fitBounds when both ends exist (avoids fighting the route line).

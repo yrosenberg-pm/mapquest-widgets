@@ -94,21 +94,11 @@ export function resolveStyleLoadTarget(
 }
 
 /** Append MapQuest API key to MapQuest-hosted tile/style requests (never inject into unrelated URLs). */
-export function createMapQuestTransformRequest(apiKey: string) {
+export function createMapQuestTransformRequest(_apiKey?: string) {
   return (url: string): { url: string } => {
-    const proxyTiles =
-      mapQuestMapsProxyEnabled() ||
-      (process.env.NODE_ENV === 'production' && !apiKey?.trim());
-    if (proxyTiles && isMapQuestUpstreamResourceUrl(url)) {
-      const cleaned = /\bkey=/.test(url) ? stripMapQuestKeyFromUrl(url) : url;
-      return { url: mapQuestResourceProxyUrl(cleaned, apiKey) };
-    }
-    if (!apiKey || apiKey === 'YOUR_MAPQUEST_API_KEY' || /\bkey=/.test(url)) {
-      return { url };
-    }
     if (isMapQuestUpstreamResourceUrl(url)) {
-      const sep = url.includes('?') ? '&' : '?';
-      return { url: `${url}${sep}key=${encodeURIComponent(apiKey)}` };
+      const cleaned = /\bkey=/.test(url) ? stripMapQuestKeyFromUrl(url) : url;
+      return { url: mapQuestResourceProxyUrl(cleaned) };
     }
     return { url };
   };

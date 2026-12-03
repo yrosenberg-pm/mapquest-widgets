@@ -24,7 +24,6 @@ interface ServiceAreaCheckerProps {
   onResult?: (result: { inArea: boolean; address: string; distance?: number }) => void;
 }
 
-const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
 const DEFAULT_CENTER = { lat: 39.7392, lng: -104.9903 };
 const DEFAULT_RADIUS = 25;
@@ -340,7 +339,7 @@ export default function ServiceAreaChecker({
         {/* Map */}
         <div className="relative h-[300px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
-            apiKey={apiKey}
+
             center={mapCenter}
             zoom={mode === 'boundary' && boundaries.length > 0 ? 10 : 9}
             darkMode={darkMode}

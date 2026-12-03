@@ -194,7 +194,6 @@ export function buildMapQuestComRouteLink(opts: {
 }
 
 export interface RouteWidgetProps {
-  apiKey: string;
   waypoints: Waypoint[];
   title?: string;
   description?: string;
@@ -340,11 +339,10 @@ function parseLatLng(input: string): { lat: number; lng: number } | null {
   return { lat, lng };
 }
 
-async function reverseGeocodeLabel(apiKey: string, lat: number, lng: number) {
+async function reverseGeocodeLabel(lat: number, lng: number) {
   const url = new URL('/api/mapquest', window.location.origin);
   url.searchParams.set('endpoint', 'reverse');
   url.searchParams.set('location', `${lat},${lng}`);
-  if (apiKey?.trim()) url.searchParams.set('apiKey', apiKey);
   const res = await fetch(url.toString());
   if (!res.ok) return null;
   const json: any = await res.json();
@@ -378,7 +376,6 @@ function bboxToFitBounds(bbox?: { ul?: { lat: number; lng: number }; lr?: { lat:
 }
 
 export type RouteEmbedConfig = {
-  apiKey: string;
   waypoints: Waypoint[];
   title?: string;
   description?: string;
@@ -460,7 +457,6 @@ function builderReducer(state: BuilderState, action: BuilderAction): BuilderStat
 
 export default function CustomRouteWidget(props: RouteWidgetProps) {
   const {
-    apiKey,
     waypoints,
     title = 'Custom Route',
     description = '',
@@ -604,7 +600,6 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
-      if (!apiKey) return;
       const points = effective.waypoints || [];
       // In Builder mode, intermediate waypoints are purely for shaping—don't reverse-geocode them.
       // Only resolve start/end if they have no label.
@@ -617,7 +612,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
       for (const w of missing.slice(0, 10)) {
         const k = `${w.lat.toFixed(6)},${w.lng.toFixed(6)}`;
         if (labelCacheRef.current.has(k) || resolvedLabels[k]) continue;
-        const label = await reverseGeocodeLabel(apiKey, w.lat, w.lng);
+        const label = await reverseGeocodeLabel(w.lat, w.lng);
         if (cancelled) return;
         if (label) {
           labelCacheRef.current.set(k, label);
@@ -629,7 +624,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
     return () => {
       cancelled = true;
     };
-  }, [apiKey, effective.waypoints, isBuilder]); // intentionally not depending on resolvedLabels to avoid loops
+  }, [effective.waypoints, isBuilder]); // intentionally not depending on resolvedLabels to avoid loops
 
   const withLabels = useMemo(() => {
     return (effective.waypoints || []).map((w) => {
@@ -678,10 +673,6 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
 
   const doPreview = async () => {
     setError(null);
-    if (!apiKey) {
-      setError('Missing MapQuest API key.');
-      return;
-    }
     if (!withLabels || withLabels.length < 2) {
       setError('Select a start and end to create a route.');
       return;
@@ -690,7 +681,6 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
     try {
       const url = new URL('/api/mapquest', window.location.origin);
       url.searchParams.set('endpoint', 'directions');
-      if (apiKey?.trim()) url.searchParams.set('apiKey', apiKey);
       const body = {
         locations: withLabels.map((w) => ({ latLng: { lat: w.lat, lng: w.lng } })),
         options: {
@@ -730,7 +720,6 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
   // Auto-generate route in builder mode (debounced) once start + end are selected.
   useEffect(() => {
     if (!isBuilder) return;
-    if (!apiKey) return;
     if (!startLL || !endLL) return;
     if (!withLabels || withLabels.length < 2) return;
 
@@ -743,7 +732,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
 
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isBuilder, apiKey, startLL?.lat, startLL?.lng, endLL?.lat, endLL?.lng, previewKey]);
+  }, [isBuilder, startLL?.lat, startLL?.lng, endLL?.lat, endLL?.lng, previewKey]);
 
   // Inform parent (Customize → Embed Code) of the current builder config.
   useEffect(() => {
@@ -751,7 +740,6 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
     if (!onBuilderConfigChange) return;
 
     const cfg: RouteEmbedConfig = {
-      apiKey,
       waypoints: withLabels,
       title: effective.title,
       description: effective.description,
@@ -776,7 +764,6 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
       mapType: effective.mapType,
     };
     const nextEmitKey = JSON.stringify({
-      apiKey: cfg.apiKey,
       waypoints: (cfg.waypoints || []).map((w) => [w.lat, w.lng, w.label || '']),
       title: cfg.title || '',
       description: cfg.description || '',
@@ -806,7 +793,6 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isBuilder,
-    apiKey,
     withLabels,
     effective.title,
     effective.description,
@@ -967,7 +953,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
       <div className="flex-1 min-h-0 p-4">
         <div className="rounded-xl overflow-hidden border h-[320px] md:h-[380px]" style={{ borderColor: 'var(--border-subtle)' }}>
           <MapQuestMap
-            apiKey={apiKey}
+
             center={withLabels[0] ? { lat: withLabels[0].lat, lng: withLabels[0].lng } : emptyMapCenter}
             zoom={12}
             darkMode={isDark}
@@ -1184,7 +1170,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
 
           <div className="w-full h-full">
             <MapQuestMap
-              apiKey={apiKey}
+
               center={withLabels[0] ? { lat: withLabels[0].lat, lng: withLabels[0].lng } : emptyMapCenter}
               zoom={12}
               darkMode={isDark}
@@ -1672,16 +1658,15 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
     </div>
   );
 
-  // Auto-preview in viewer mode (so embeds show immediately)
+  // Auto-preview in viewer mode
   useEffect(() => {
     if (isBuilder) return;
-    if (!apiKey) return;
     if (withLabels.length < 2) return;
     // If we already have a route for the current key, skip.
     if (lastPreviewKey === previewKey && routeResp?.route) return;
     void doPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isBuilder, apiKey, previewKey]);
+  }, [isBuilder, previewKey]);
 
   return (
     <div
