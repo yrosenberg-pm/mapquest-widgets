@@ -45,13 +45,22 @@ function rateLimit(
 
 function parseAllowedOrigins(): string[] {
   const raw = process.env.ALLOWED_ORIGINS?.trim();
-  if (!raw) {
-    if (process.env.NODE_ENV === 'development') {
-      return ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:3001'];
-    }
-    return [];
+  if (raw) {
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
   }
-  return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (process.env.NODE_ENV === 'development') {
+    return ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:3001'];
+  }
+  // Vercel: avoid a dead site when ALLOWED_ORIGINS was added after the last deploy.
+  if (process.env.VERCEL === '1') {
+    const urls = new Set<string>(['*.vercel.app', 'https://widgets.mapquest.com']);
+    const production = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+    if (production) urls.add(`https://${production}`);
+    const vercelUrl = process.env.VERCEL_URL?.trim();
+    if (vercelUrl) urls.add(`https://${vercelUrl}`);
+    return [...urls];
+  }
+  return [];
 }
 
 function hostnameFromUrl(url: string): string | null {
