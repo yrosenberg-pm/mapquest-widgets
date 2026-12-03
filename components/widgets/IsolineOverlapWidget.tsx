@@ -172,7 +172,7 @@ export default function IsolineOverlapWidget({
     const res = await fetch(`/api/here?${params.toString()}`, { signal });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      throw new Error(j?.error || `Failed to compute isochrone (${res.status})`);
+      throw new Error(j?.error || `Failed to compute travel-time area (${res.status})`);
     }
     const data = await res.json();
     const outer = data?.isolines?.[0]?.polygons?.[0]?.outer;
@@ -302,7 +302,7 @@ export default function IsolineOverlapWidget({
         setPolygonsById(nextPolys);
       } catch (e) {
         if ((e as any)?.name === 'AbortError') return;
-        setError(e instanceof Error ? e.message : 'Failed to compute isochrones');
+        setError(e instanceof Error ? e.message : 'Failed to compute travel-time areas');
         setPolygonsById({});
       } finally {
         if (!ac.signal.aborted) {
@@ -519,7 +519,7 @@ export default function IsolineOverlapWidget({
 
   return (
     <div
-      className="prism-widget w-full md:w-[980px]"
+      className="prism-widget w-full md:w-[1186px]"
       {...prismWidgetThemeProps(darkMode)}
       style={{
         fontFamily: fontFamily || 'var(--brand-font)',
@@ -527,15 +527,15 @@ export default function IsolineOverlapWidget({
       } as React.CSSProperties}
     >
       <WidgetHeader
-        title="Isochrone Overlap"
-        subtitle="Compare reachability between multiple starting points."
+        title="Area Overlap"
+        subtitle="Find where everyone can meet within each person’s travel-time limit."
         variant="impressive"
         layout="inline"
         icon={<Layers className="w-4 h-4" />}
       />
-      <div className="flex flex-col md:flex-row md:h-[700px]">
+      <div className="flex flex-col md:flex-row md:h-[847px]">
         {/* Map */}
-        <div className="h-[320px] md:h-auto md:flex-1 md:order-2">
+        <div className="h-[387px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
             apiKey={mapQuestApiKey}
             center={mapCenter}
@@ -679,10 +679,10 @@ export default function IsolineOverlapWidget({
                           {!hasCoords
                             ? 'Pick a suggestion from the dropdown'
                             : isLoading
-                              ? 'Calculating isochrone…'
+                              ? 'Calculating area…'
                               : hasPoly
-                                ? 'Isochrone ready (drag marker to adjust)'
-                                : 'Waiting for isochrone…'}
+                                ? 'Area ready (drag marker to adjust)'
+                                : 'Waiting for area…'}
                         </span>
                         {(loc.lat != null && loc.lng != null) && (
                           <span className="text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>

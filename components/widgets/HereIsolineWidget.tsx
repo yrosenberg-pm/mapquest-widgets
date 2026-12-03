@@ -167,7 +167,7 @@ export default function HereIsolineWidget({
         }
 
         if (response.status === 500 && errorData.error?.includes('not configured')) {
-          throw new Error('Isoline service is not configured. Please add the required server API key.');
+          throw new Error('Travel-time area service is not configured. Please add the required server API key.');
         }
 
         throw new Error(errorData.error || 'Failed to calculate reachable area');
@@ -242,7 +242,7 @@ export default function HereIsolineWidget({
 
   return (
     <div 
-      className="prism-widget w-full md:w-[900px]"
+      className="prism-widget w-full md:w-[1089px]"
       {...prismWidgetThemeProps(darkMode)}
       style={{ 
         fontFamily: fontFamily || 'var(--brand-font)',
@@ -250,15 +250,15 @@ export default function HereIsolineWidget({
       } as React.CSSProperties}
     >
       <WidgetHeader
-        title="Isochrone"
-        subtitle="Generate travel-time polygons from a starting location."
+        title="Reachable Area"
+        subtitle="See how far you can travel from a starting place in the time you choose."
         variant="impressive"
         layout="inline"
         icon={<Clock className="w-4 h-4" />}
       />
-      <div className="flex flex-col md:flex-row md:h-[560px]">
+      <div className="flex flex-col md:flex-row md:h-[678px]">
         {/* Map - shown first on mobile */}
-        <div className="h-[300px] md:h-auto md:flex-1 md:order-2">
+        <div className="h-[363px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
             apiKey={mapQuestApiKey}
             center={mapCenter}

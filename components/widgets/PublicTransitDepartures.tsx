@@ -448,7 +448,7 @@ export default function PublicTransitDepartures({
 
   return (
     <div
-      className="prism-widget w-full md:w-[1000px]"
+      className="prism-widget w-full md:w-[1100px]"
       {...prismWidgetThemeProps(darkMode)}
       style={{
         fontFamily: fontFamily || 'var(--brand-font)',
@@ -476,9 +476,9 @@ export default function PublicTransitDepartures({
         }
       />
 
-      <div className="flex flex-col md:flex-row md:h-[620px]">
+      <div className="flex flex-col md:flex-row md:h-[682px]">
         {/* Map */}
-        <div className="relative h-[280px] md:h-auto md:w-[55%] md:order-2">
+        <div className="relative h-[308px] md:h-auto md:w-[55%] md:order-2">
           <MapQuestMap
             apiKey={apiKey}
             center={mapCenter}

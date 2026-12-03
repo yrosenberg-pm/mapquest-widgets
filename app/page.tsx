@@ -119,8 +119,8 @@ const WIDGETS: { id: WidgetId; name: string; description: string; section: MenuS
   { id: 'traffic' as WidgetId, name: 'Live Traffic', description: 'Real-time incidents and congestion', section: 'routing', menuLucide: AlertTriangle },
   { id: 'route-weather' as WidgetId, name: 'Route Weather Alerts', description: 'Forecast + severe alerts along a route', section: 'routing', menuLucide: CloudSun },
   { id: 'transit' as WidgetId, name: 'Public Transit Departures', description: 'Real-time station boards & departure times', section: 'routing', menuLucide: Train },
-  { id: 'isoline' as WidgetId, name: 'Isoline Visualizer', description: 'Reachable area within travel time', section: 'routing', menuLucide: Clock },
-  { id: 'isoline-overlap' as WidgetId, name: 'Isochrone Visualizer', description: 'Find overlap between points', section: 'routing', menuLucide: Layers },
+  { id: 'isoline' as WidgetId, name: 'Reachable Area', description: 'How far you can get in a set time', section: 'routing', menuLucide: Clock },
+  { id: 'isoline-overlap' as WidgetId, name: 'Area Overlap', description: 'Where travel-time areas from multiple places meet', section: 'routing', menuLucide: Layers },
   // — Other widgets ———————————————————————————————————————————
   { id: 'map-styles' as WidgetId, name: 'Map Styles', description: 'Switch between MapQuest vector, satellite, and custom basemap styles on a live map', section: 'other', menuLucide: Layers },
   { id: 'here-cluster-route' as WidgetId, name: 'Cluster & Route Demo', description: 'Marker clustering with multi-stop routing', section: 'other', menuLucide: Layers },
@@ -518,14 +518,18 @@ function HomeContent() {
 
       const height =
         activeWidget === 'isoline-overlap'
-          ? 740
-          : activeWidget === 'listing-tour'
-            ? 920
-            : activeWidget === 'truck-route-planner'
-              ? 920
-              : activeWidget === 'map-styles'
-                ? 820
-                : 640;
+          ? 895
+          : activeWidget === 'isoline'
+            ? 774
+            : activeWidget === 'transit'
+              ? 704
+              : activeWidget === 'listing-tour'
+                ? 920
+                : activeWidget === 'truck-route-planner'
+                  ? 920
+                  : activeWidget === 'map-styles'
+                    ? 820
+                    : 640;
 
       return {
         src: url.toString(),
