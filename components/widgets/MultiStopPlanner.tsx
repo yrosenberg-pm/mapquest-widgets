@@ -164,6 +164,8 @@ interface MultiStopPlannerProps extends DemoMapProps {
   fontFamily?: string;
   borderRadius?: string;
   maxStops?: number;
+  galleryAutoLoadDemo?: boolean;
+  galleryDemoResetKey?: number;
 }
 
 const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
@@ -186,6 +188,8 @@ export default function MultiStopPlanner({
   defaultMapCenter,
   defaultMapZoom,
   demoRegionId = DEFAULT_DEMO_REGION_ID,
+  galleryAutoLoadDemo = false,
+  galleryDemoResetKey = 0,
 }: MultiStopPlannerProps) {
   const [stops, setStops] = useState<Stop[]>([
     { id: '1', address: '', duration: 0 },
@@ -878,6 +882,25 @@ export default function MultiStopPlanner({
     setError(null);
     setSidebarView('stops');
   };
+
+  useEffect(() => {
+    if (!galleryAutoLoadDemo) return;
+    const seeds = getFiveStopDemo(demoRegionId);
+    if (seeds.length < 2) return;
+    const demoStops: Stop[] = seeds.map((seed, idx) => ({
+      id: `gallery-${galleryDemoResetKey}-${idx}`,
+      address: seed.address,
+      lat: seed.lat,
+      lng: seed.lng,
+      geocoded: true,
+      duration: idx === 0 ? 0 : (seed.duration ?? 15),
+      windowEnabled: false,
+      windowStart: '',
+      windowEnd: '',
+    }));
+    applyDemoStops(seeds);
+    void calculateRouteForStops(demoStops, 'fastest');
+  }, [galleryAutoLoadDemo, galleryDemoResetKey, demoRegionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addRandomStops = async () => {
     setLoading(true);

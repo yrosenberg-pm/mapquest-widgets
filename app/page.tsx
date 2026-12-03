@@ -1,10 +1,12 @@
 // app/page.tsx
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Settings, X, Check, Copy, Sun, Moon, Palette, Type, Square, Building2, Code, Link2, Loader2, Menu, ChevronDown, ChevronLeft, ChevronRight, Navigation, Route, Waypoints, Truck, AlertTriangle, CloudSun, Clock, Layers, MapPin, Package, ShoppingBag, BatteryCharging, Bike, Coffee, ShoppingCart, Train, ParkingCircle, Hammer, HardHat, BookOpen, LandPlot, DollarSign, User, House, LucideIcon } from 'lucide-react';
+import { Settings, X, Check, Copy, Sun, Moon, Palette, Type, Square, Building2, Code, Link2, Loader2, Menu, ChevronDown, ChevronLeft, ChevronRight, Navigation, Route, Waypoints, Truck, AlertTriangle, CloudSun, Clock, MapPin, Package, ShoppingBag, BatteryCharging, Bike, Coffee, Train, ParkingCircle, Hammer, HardHat, BookOpen, LandPlot, DollarSign, House, Search, Combine, Hexagon, Paintbrush, Network, ScanEye, Store, RotateCcw, LucideIcon } from 'lucide-react';
+import { GalleryChromeProvider } from '@/lib/gallery/GalleryChromeContext';
+import { customRouteGalleryWaypoints } from '@/lib/gallery/customRouteGalleryDemo';
 import {
   StarbucksFinder,
   CoffeeShopFinder,
@@ -107,49 +109,75 @@ type WidgetId =
 const BRANDED_IDS: ReadonlySet<WidgetId> = new Set(['nhl', 'starbucks', 'instacart', 'citibike', 'truck-route-planner']);
 const INTERNAL_IDS: ReadonlySet<WidgetId> = new Set(['construction', 'contractor-finder', 'property-intel', 'neighborhood-profile', 'comp-sales', 'nhl', 'starbucks', 'instacart', 'citibike', 'truck-route-planner']);
 
-type MenuSection = 'routing' | 'other' | 'branded';
+/** Hidden from gallery sidebar/search; embed and `/[widget]` routes unchanged. */
+const GALLERY_HIDDEN_IDS: ReadonlySet<WidgetId> = new Set(['streetview-showcase']);
 
-const WIDGETS: { id: WidgetId; name: string; description: string; section: MenuSection; isCustom?: boolean; menuIcon?: string; menuLucide?: LucideIcon }[] = [
-  // — Routing & navigation ————————————————————————————————————
+function isWidgetListedInGallery(id: WidgetId, showInternal: boolean) {
+  if (GALLERY_HIDDEN_IDS.has(id)) return false;
+  return !INTERNAL_IDS.has(id) || showInternal;
+}
+
+type GallerySection = 'routing' | 'traffic-weather' | 'places-search' | 'delivery-commerce' | 'visualization';
+
+const GALLERY_SECTION_ORDER: GallerySection[] = [
+  'routing',
+  'traffic-weather',
+  'places-search',
+  'delivery-commerce',
+  'visualization',
+];
+
+const WIDGETS: { id: WidgetId; name: string; description: string; section: GallerySection; isCustom?: boolean; menuIcon?: string; menuLucide?: LucideIcon }[] = [
   { id: 'directions' as WidgetId, name: 'Directions Embed', description: 'Turn-by-turn directions between locations', section: 'routing', menuLucide: Navigation },
   { id: 'custom-route' as WidgetId, name: 'Custom Route', description: 'Build & embed forced waypoint routes', section: 'routing', menuLucide: Waypoints },
   { id: 'multistop' as WidgetId, name: 'Multi-Stop Planner', description: 'Optimize routes with multiple destinations', section: 'routing', menuLucide: Route },
   { id: 'listing-tour' as WidgetId, name: 'Listing Tour Planner', description: 'Multi-day open house routing for listing agents', section: 'routing', menuLucide: House },
   { id: 'truck' as WidgetId, name: 'Truck Safe Routing', description: 'Commercial vehicle route planning with restrictions', section: 'routing', menuLucide: Truck },
-  { id: 'traffic' as WidgetId, name: 'Live Traffic', description: 'Real-time incidents and congestion', section: 'routing', menuLucide: AlertTriangle },
-  { id: 'route-weather' as WidgetId, name: 'Route Weather Alerts', description: 'Forecast + severe alerts along a route', section: 'routing', menuLucide: CloudSun },
+  { id: 'truck-route-planner' as WidgetId, name: 'Zonar Route Planner', description: 'School-bus truck routing demo for Zonar × MapQuest', section: 'routing', isCustom: true, menuIcon: '/brand/zonar-logo.png?v=5' },
   { id: 'transit' as WidgetId, name: 'Public Transit Departures', description: 'Real-time station boards & departure times', section: 'routing', menuLucide: Train },
   { id: 'isoline' as WidgetId, name: 'Reachable Area', description: 'How far you can get in a set time', section: 'routing', menuLucide: Clock },
-  { id: 'isoline-overlap' as WidgetId, name: 'Area Overlap', description: 'Where travel-time areas from multiple places meet', section: 'routing', menuLucide: Layers },
-  // — Other widgets ———————————————————————————————————————————
-  { id: 'map-styles' as WidgetId, name: 'Map Styles', description: 'Switch between MapQuest vector, satellite, and custom basemap styles on a live map', section: 'other', menuLucide: Layers },
-  { id: 'here-cluster-route' as WidgetId, name: 'Cluster & Route Demo', description: 'Marker clustering with multi-stop routing', section: 'other', menuLucide: Layers },
-  { id: 'zone-coverage' as WidgetId, name: 'Coverage Zone Builder', description: 'Multi-zone boundary visualization tool', section: 'other', menuLucide: Layers },
-  { id: 'neighborhood' as WidgetId, name: 'Neighborhood Score', description: 'Walk score-style area analysis', section: 'other', menuLucide: MapPin },
-  { id: 'streetview-showcase' as WidgetId, name: 'Street View', description: 'Street View Image Widget', section: 'other', menuLucide: User },
-  { id: 'delivery' as WidgetId, name: 'Delivery ETA', description: 'Real-time delivery tracking and estimates', section: 'other', menuLucide: Package },
-  { id: 'checkout' as WidgetId, name: 'Checkout Flow', description: 'Checkout demo with address validation + delivery map', section: 'other', menuLucide: ShoppingBag },
-  { id: 'ev-charging' as WidgetId, name: 'EV Charging', description: 'Tesla-like trip planning with chargers + range checks', section: 'other', menuLucide: BatteryCharging },
-  { id: 'parking' as WidgetId, name: 'Parking Finder', description: 'Find on-street and off-street parking near a destination', section: 'other', menuLucide: ParkingCircle },
-  { id: 'coffee-shop' as WidgetId, name: 'Coffee Shop Finder', description: 'Find nearby coffee shops on a map', section: 'other', menuLucide: Coffee },
-  { id: 'construction' as WidgetId, name: 'Construction Heatmap', description: 'Building permit activity heat map powered by Shovels.ai', section: 'other', menuLucide: Hammer },
-  { id: 'contractor-finder' as WidgetId, name: 'Contractor Finder', description: 'Find contractors by specialty with coverage maps', section: 'other', menuLucide: HardHat },
-  { id: 'property-intel' as WidgetId, name: 'Property Intelligence', description: 'Property data, valuations & AVM heat map powered by ATTOM', section: 'other', menuLucide: LandPlot },
-  { id: 'neighborhood-profile' as WidgetId, name: 'Neighborhood Profile', description: 'Demographics, housing, amenities & walkability powered by ATTOM', section: 'other', menuLucide: Building2 },
-  { id: 'comp-sales' as WidgetId, name: 'Comparable Sales', description: 'Recent sales near a property, color-coded on a map', section: 'other', menuLucide: DollarSign },
-  // — Branded / partner demos ————————————————————————————————
-  { id: 'nhl' as WidgetId, name: 'NHL Arena Explorer', description: 'Explore all 32 NHL arenas with nearby amenities', section: 'branded', isCustom: true, menuIcon: '/brand/nhl-shield.svg' },
-  { id: 'starbucks' as WidgetId, name: 'Starbucks Finder', description: 'Find nearby Starbucks locations', section: 'branded', menuLucide: Coffee },
-  { id: 'instacart' as WidgetId, name: 'Instacart Delivery', description: 'Grocery delivery tracking with Instacart branding', section: 'branded', menuIcon: '/brand/instacart-carrot.svg' },
-  { id: 'citibike' as WidgetId, name: 'Citi Bike Finder', description: 'Find available bikes and docking stations', section: 'branded', menuIcon: '/brand/citibike-logo.svg' },
-  { id: 'truck-route-planner' as WidgetId, name: 'Zonar Route Planner', description: 'School-bus truck routing demo for Zonar × MapQuest', section: 'branded', isCustom: true, menuIcon: '/brand/zonar-logo.png?v=5' },
+  { id: 'isoline-overlap' as WidgetId, name: 'Area Overlap', description: 'Where travel-time areas from multiple places meet', section: 'routing', menuLucide: Combine },
+  { id: 'traffic' as WidgetId, name: 'Live Traffic', description: 'Real-time incidents and congestion', section: 'traffic-weather', menuLucide: AlertTriangle },
+  { id: 'route-weather' as WidgetId, name: 'Route Weather Alerts', description: 'Forecast + severe alerts along a route', section: 'traffic-weather', menuLucide: CloudSun },
+  { id: 'neighborhood' as WidgetId, name: 'Neighborhood Score', description: 'Walk score-style area analysis', section: 'places-search', menuLucide: MapPin },
+  { id: 'parking' as WidgetId, name: 'Parking Finder', description: 'Find on-street and off-street parking near a destination', section: 'places-search', menuLucide: ParkingCircle },
+  { id: 'coffee-shop' as WidgetId, name: 'Coffee Shop Finder', description: 'Find nearby coffee shops on a map', section: 'places-search', menuLucide: Store },
+  { id: 'starbucks' as WidgetId, name: 'Starbucks Finder', description: 'Find nearby Starbucks locations', section: 'places-search', menuLucide: Coffee },
+  { id: 'citibike' as WidgetId, name: 'Citi Bike Finder', description: 'Find available bikes and docking stations', section: 'places-search', menuIcon: '/brand/citibike-logo.svg' },
+  { id: 'contractor-finder' as WidgetId, name: 'Contractor Finder', description: 'Find contractors by specialty with coverage maps', section: 'places-search', menuLucide: HardHat },
+  { id: 'construction' as WidgetId, name: 'Construction Heatmap', description: 'Building permit activity heat map powered by Shovels.ai', section: 'places-search', menuLucide: Hammer },
+  { id: 'property-intel' as WidgetId, name: 'Property Intelligence', description: 'Property data, valuations & AVM heat map powered by ATTOM', section: 'places-search', menuLucide: LandPlot },
+  { id: 'neighborhood-profile' as WidgetId, name: 'Neighborhood Profile', description: 'Demographics, housing, amenities & walkability powered by ATTOM', section: 'places-search', menuLucide: Building2 },
+  { id: 'comp-sales' as WidgetId, name: 'Comparable Sales', description: 'Recent sales near a property, color-coded on a map', section: 'places-search', menuLucide: DollarSign },
+  { id: 'zone-coverage' as WidgetId, name: 'Coverage Zone Builder', description: 'Multi-zone boundary visualization tool', section: 'places-search', menuLucide: Hexagon },
+  { id: 'nhl' as WidgetId, name: 'NHL Arena Explorer', description: 'Explore all 32 NHL arenas with nearby amenities', section: 'places-search', isCustom: true, menuIcon: '/brand/nhl-shield.svg' },
+  { id: 'delivery' as WidgetId, name: 'Delivery ETA', description: 'Real-time delivery tracking and estimates', section: 'delivery-commerce', menuLucide: Package },
+  { id: 'instacart' as WidgetId, name: 'Instacart Delivery', description: 'Grocery delivery tracking with Instacart branding', section: 'delivery-commerce', menuIcon: '/brand/instacart-carrot.svg' },
+  { id: 'checkout' as WidgetId, name: 'Checkout Flow', description: 'Checkout demo with address validation + delivery map', section: 'delivery-commerce', menuLucide: ShoppingBag },
+  { id: 'ev-charging' as WidgetId, name: 'EV Charging', description: 'Tesla-like trip planning with chargers + range checks', section: 'delivery-commerce', menuLucide: BatteryCharging },
+  { id: 'map-styles' as WidgetId, name: 'Map Styles', description: 'Switch between MapQuest vector, satellite, and custom basemap styles on a live map', section: 'visualization', menuLucide: Paintbrush },
+  { id: 'streetview-showcase' as WidgetId, name: 'Street View', description: 'Street View Image Widget', section: 'visualization', menuLucide: ScanEye },
+  { id: 'here-cluster-route' as WidgetId, name: 'Cluster & Route Demo', description: 'Marker clustering with multi-stop routing', section: 'visualization', menuLucide: Network },
 ];
 
-const SECTION_LABELS: Record<MenuSection, string> = {
-  routing: 'Routing & Navigation',
-  other: 'Tools & Visualizations',
-  branded: 'Branded Demos',
+const SECTION_LABELS: Record<GallerySection, string> = {
+  routing: 'Routing',
+  'traffic-weather': 'Traffic & Weather',
+  'places-search': 'Places & Search',
+  'delivery-commerce': 'Delivery & Commerce',
+  visualization: 'Visualization',
 };
+
+/** Gap between widget frame bottom and dimension label (px). */
+const GALLERY_DIMENSION_GAP_PX = 10;
+
+const PARTNER_WIDGET_IDS: ReadonlySet<WidgetId> = new Set([
+  'nhl',
+  'starbucks',
+  'instacart',
+  'citibike',
+  'truck-route-planner',
+]);
 
 const ACCENT_COLORS = [
   { name: 'Blue', value: '#2563eb' },
@@ -240,14 +268,16 @@ function HomeContent() {
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
-  const [collapsedSections, setCollapsedSections] = useState<Record<MenuSection, boolean>>({ routing: false, other: false, branded: false });
-  const [iconTooltip, setIconTooltip] = useState<{ name: string; top: number; left: number } | null>(null);
+  const [widgetSearch, setWidgetSearch] = useState('');
+  const [collapsedSections, setCollapsedSections] = useState<Record<GallerySection, boolean>>(() =>
+    Object.fromEntries(GALLERY_SECTION_ORDER.map((s) => [s, false])) as Record<GallerySection, boolean>,
+  );
+  const [iconTooltip, setIconTooltip] = useState<{ name: string; description?: string; top: number; left: number } | null>(null);
+  const [widgetRenderedSize, setWidgetRenderedSize] = useState<{ width: number; height: number } | null>(null);
+  const [galleryDemoResetKey, setGalleryDemoResetKey] = useState(0);
 
-  // iPad/tablet-friendly auto-scaling for widgets so they fit the available width.
-  const widgetViewportRef = useRef<HTMLDivElement | null>(null);
   const widgetMeasureRef = useRef<HTMLDivElement | null>(null);
-  const [widgetScale, setWidgetScale] = useState(1);
-  const [scaledHeight, setScaledHeight] = useState<number | null>(null);
+  const gallerySearchRef = useRef<HTMLInputElement | null>(null);
 
   // Customization state
   const [darkMode, setDarkMode] = useState(false);
@@ -311,7 +341,13 @@ function HomeContent() {
           setDemoRegionId(prefs.demoRegionId);
         }
         // Only use saved widget if no URL parameter
-        if (!urlWidget && prefs.activeWidget) setActiveWidget(prefs.activeWidget);
+        if (
+          !urlWidget &&
+          prefs.activeWidget &&
+          isWidgetListedInGallery(prefs.activeWidget, localStorage.getItem('mq_internal_unlocked') === '1')
+        ) {
+          setActiveWidget(prefs.activeWidget);
+        }
       }
     } catch (e) {
       console.error('Failed to load preferences:', e);
@@ -335,10 +371,17 @@ function HomeContent() {
 
   // Set widget from URL parameter (takes priority)
   useEffect(() => {
-    if (urlWidget && WIDGETS.some(w => w.id === urlWidget)) {
+    if (urlWidget && WIDGETS.some((w) => w.id === urlWidget)) {
       setActiveWidget(urlWidget);
     }
   }, [urlWidget]);
+
+  useEffect(() => {
+    if (urlWidget && GALLERY_HIDDEN_IDS.has(urlWidget)) return;
+    if (!isWidgetListedInGallery(activeWidget, showInternal)) {
+      setActiveWidget('directions');
+    }
+  }, [activeWidget, showInternal, urlWidget]);
 
   // Save preferences to localStorage when they change
   useEffect(() => {
@@ -369,40 +412,37 @@ function HomeContent() {
     }
   }, [prefsLoaded, darkMode, galleryMapBasemap, accentColor, customColor, fontFamily, borderRadius, brandingMode, companyName, companyLogo, demoRegionId, activeWidget, sidebarHidden]);
 
-  // Recompute widget scale to fit the available width (especially useful on iPad/tablet).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (!sidebarHidden) {
+          gallerySearchRef.current?.focus();
+        } else {
+          setSidebarHidden(false);
+          window.requestAnimationFrame(() => gallerySearchRef.current?.focus());
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sidebarHidden]);
+
   useEffect(() => {
     const recompute = () => {
-      const viewport = widgetViewportRef.current;
       const measured = widgetMeasureRef.current;
-      if (!viewport || !measured) return;
+      if (!measured) return;
 
-      // Natural (unscaled) dimensions (offset* is not affected by CSS transforms)
-      const naturalWidth = measured.offsetWidth;
-      const naturalHeight = measured.offsetHeight;
-      const availableWidth = viewport.clientWidth;
-      if (!naturalWidth || !availableWidth) return;
-
-      // Presentation sizing caps:
-      // - Tablet/iPad: keep widgets significantly smaller for demos.
-      // - Desktop: only cap the *largest* widgets so they always fit the frame, and don't grow when the menu is collapsed.
-      const isTablet = window.matchMedia?.('(min-width: 768px) and (max-width: 1024px)').matches ?? false;
-      const isLargeDesktop = window.matchMedia?.('(min-width: 1025px)').matches ?? true;
-      const cap = isTablet ? 0.56 : isLargeDesktop ? 0.9 : 1;
-      let nextScale = Math.min(cap, availableWidth / naturalWidth);
-      if (activeWidget === 'map-styles') {
-        setWidgetScale(1);
-        setScaledHeight(null);
-        return;
+      const layoutWidth = measured.offsetWidth;
+      const layoutHeight = measured.offsetHeight;
+      if (layoutWidth > 0 && layoutHeight > 0) {
+        setWidgetRenderedSize({ width: layoutWidth, height: layoutHeight });
       }
-      setWidgetScale(nextScale);
-      setScaledHeight(Math.round(naturalHeight * nextScale));
     };
 
-    // Run after layout
     const raf = window.requestAnimationFrame(recompute);
     window.addEventListener('resize', recompute);
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(recompute) : null;
-    if (ro && widgetViewportRef.current) ro.observe(widgetViewportRef.current);
     if (ro && widgetMeasureRef.current) ro.observe(widgetMeasureRef.current);
 
     return () => {
@@ -410,7 +450,23 @@ function HomeContent() {
       window.removeEventListener('resize', recompute);
       ro?.disconnect();
     };
-  }, [activeWidget, sidebarHidden, darkMode, accentColor, fontFamily, borderRadius, brandingMode, companyName, companyLogo]);
+  }, [
+    activeWidget,
+    sidebarHidden,
+    darkMode,
+    accentColor,
+    fontFamily,
+    borderRadius,
+    brandingMode,
+    companyName,
+    companyLogo,
+    galleryDemoResetKey,
+  ]);
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    return () => window.cancelAnimationFrame(id);
+  }, [activeWidget, galleryDemoResetKey]);
 
   const handleWidgetSelect = (widgetId: WidgetId) => {
     if (activeWidget === 'truck-route-planner' && widgetId !== 'truck-route-planner') {
@@ -433,6 +489,118 @@ function HomeContent() {
   const toggleSidebarHidden = () => {
     setSidebarHidden((v) => !v);
     setSidebarMobileOpen(false);
+  };
+
+  const renderSidebarSections = (opts: { collapsedRail: boolean; onSelect?: () => void }) => {
+    const sectionMuted = darkMode ? 'text-gray-500 group-hover:text-gray-300' : 'text-gray-400 group-hover:text-gray-600';
+    const sectionRule = darkMode ? 'bg-gray-700' : 'bg-gray-200';
+    const itemActive = darkMode
+      ? 'bg-blue-950/60 border border-blue-800 text-blue-200'
+      : 'bg-blue-50 border border-blue-200';
+    const itemIdle = darkMode ? 'hover:bg-gray-800/80 border border-transparent' : 'hover:bg-gray-50 border border-transparent';
+    const nameActive = darkMode ? 'text-blue-300' : 'text-blue-700';
+    const nameIdle = darkMode ? 'text-gray-100' : 'text-gray-900';
+
+    if (opts.collapsedRail) {
+      return (
+        <div className="flex flex-col items-center gap-1 pt-1 pb-2">
+          {visibleWidgets.map((w) => {
+            const isActive = activeWidget === w.id;
+            const href = `/?widget=${w.id}`;
+            const isPartner = PARTNER_WIDGET_IDS.has(w.id);
+            return (
+              <Link
+                key={w.id}
+                href={href}
+                onClick={() => {
+                  handleWidgetSelect(w.id);
+                  opts.onSelect?.();
+                }}
+                onMouseEnter={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setIconTooltip({
+                    name: w.name,
+                    description: w.description,
+                    top: rect.top + rect.height / 2,
+                    left: rect.right,
+                  });
+                }}
+                onMouseLeave={() => setIconTooltip(null)}
+                className={[
+                  'w-10 h-10 flex items-center justify-center rounded-xl transition-all',
+                  isActive
+                    ? darkMode
+                      ? 'bg-blue-950/70 ring-1 ring-blue-700'
+                      : 'bg-blue-50 ring-1 ring-blue-200'
+                    : darkMode
+                      ? 'hover:bg-gray-800'
+                      : 'hover:bg-gray-100',
+                ].join(' ')}
+              >
+                <WidgetMenuIcon widget={w} isActive={isActive} accentColor={accentColor} isBranded={isPartner} variant="rail" />
+              </Link>
+            );
+          })}
+        </div>
+      );
+    }
+
+    return GALLERY_SECTION_ORDER.map((section) => {
+      const sectionWidgets = visibleWidgets.filter((w) => w.section === section);
+      if (sectionWidgets.length === 0) return null;
+      const isCollapsed = collapsedSections[section];
+      const hasActive = sectionWidgets.some((w) => w.id === activeWidget);
+      return (
+        <div key={section}>
+          <button
+            type="button"
+            onClick={() => setCollapsedSections((prev) => ({ ...prev, [section]: !prev[section] }))}
+            className="w-full mx-1 mt-2 mb-0.5 px-2 flex items-center gap-2 group cursor-pointer"
+          >
+            <ChevronDown className={`w-3 h-3 text-gray-400 transition-transform ${isCollapsed ? '-rotate-90' : ''}`} />
+            <span className={`text-[10px] font-semibold uppercase tracking-wider transition-colors ${sectionMuted}`}>
+              {SECTION_LABELS[section]}
+            </span>
+            <div className={`flex-1 h-px ${sectionRule}`} />
+            {isCollapsed && hasActive && (
+              <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: accentColor }} />
+            )}
+          </button>
+          {!isCollapsed &&
+            sectionWidgets.map((w) => {
+              const isActive = activeWidget === w.id;
+              const href = `/?widget=${w.id}`;
+              const isPartner = PARTNER_WIDGET_IDS.has(w.id);
+              return (
+                <Link
+                  key={w.id}
+                  href={href}
+                  onClick={() => {
+                    handleWidgetSelect(w.id);
+                    opts.onSelect?.();
+                  }}
+                  onMouseEnter={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setIconTooltip({
+                      name: w.name,
+                      description: w.description,
+                      top: rect.top + rect.height / 2,
+                      left: rect.right,
+                    });
+                  }}
+                  onMouseLeave={() => setIconTooltip(null)}
+                  className={['w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all', isActive ? itemActive : itemIdle].join(' ')}
+                >
+                  <WidgetMenuIcon widget={w} isActive={isActive} accentColor={accentColor} isBranded={isPartner} />
+                  <span className={`text-sm font-medium flex-1 min-w-0 leading-snug ${isActive ? nameActive : nameIdle}`}>
+                    {w.name}
+                  </span>
+                </Link>
+              );
+            })}
+        </div>
+      );
+    });
   };
 
   const buildEmbedTarget = useCallback(
@@ -529,7 +697,9 @@ function HomeContent() {
                   ? 920
                   : activeWidget === 'map-styles'
                     ? 820
-                    : 640;
+                    : activeWidget === 'delivery' || activeWidget === 'coffee-shop'
+                      ? 800
+                      : 640;
 
       return {
         src: url.toString(),
@@ -615,6 +785,151 @@ function HomeContent() {
   );
   const regionLockedNote = REGION_LOCKED_WIDGETS[activeWidget];
 
+  const visibleWidgets = useMemo(() => {
+    const q = widgetSearch.trim().toLowerCase();
+    return WIDGETS.filter(
+      (w) => isWidgetListedInGallery(w.id, showInternal) && (!q || w.name.toLowerCase().includes(q)),
+    );
+  }, [widgetSearch, showInternal]);
+
+  const activeWidgetMeta = useMemo(() => WIDGETS.find((w) => w.id === activeWidget), [activeWidget]);
+
+  const navigableWidgets = useMemo(
+    () => GALLERY_SECTION_ORDER.flatMap((section) => visibleWidgets.filter((w) => w.section === section)),
+    [visibleWidgets],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const idx = navigableWidgets.findIndex((w) => w.id === activeWidget);
+      if (idx < 0) return;
+      if (e.key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const next = navigableWidgets[idx + 1];
+        if (next) handleWidgetSelect(next.id);
+      } else if (e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prev = navigableWidgets[idx - 1];
+        if (prev) handleWidgetSelect(prev.id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigableWidgets, activeWidget]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const stagingDotGrid = darkMode
+    ? 'radial-gradient(circle, rgba(255,255,255,0.07) 1px, transparent 1px)'
+    : 'radial-gradient(circle, rgba(15,23,42,0.08) 1px, transparent 1px)';
+
+  const floatingChromeSecondary = [
+    'inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-medium transition-all',
+    'shadow-lg hover:shadow-xl',
+    darkMode
+      ? 'bg-gray-900/95 text-gray-200 shadow-black/40 hover:bg-gray-800 border border-gray-700'
+      : 'bg-white text-gray-600 shadow-gray-200/80 hover:bg-gray-50 border border-transparent',
+  ].join(' ');
+
+  const floatingToolbarBtnPrimary = [
+    floatingChromeSecondary,
+    'text-white hover:brightness-105',
+    darkMode ? 'hover:bg-gray-800' : 'hover:opacity-95',
+  ].join(' ');
+
+  /** Frame chrome (elevation, border) lives in globals.css `[data-mq-gallery] .gallery-widget-frame`. */
+  const galleryFrameStyle: CSSProperties = {
+    borderRadius,
+  };
+
+  const renderGalleryTitleBlock = () => {
+    if (!activeWidgetMeta) return null;
+    const sectionLabel = SECTION_LABELS[activeWidgetMeta.section];
+    const muted = darkMode ? 'text-gray-400' : 'text-gray-600';
+    return (
+      <div className="mb-3 w-full min-w-0 box-border">
+        <span className={`mb-1.5 block text-left text-[10px] font-semibold uppercase tracking-wider ${muted}`}>
+          {sectionLabel}
+        </span>
+        <h2
+          className={`text-left text-[26px] font-semibold leading-tight ${darkMode ? 'text-gray-50' : 'text-gray-900'}`}
+        >
+          {activeWidgetMeta.name}
+        </h2>
+        <p className={`mt-1.5 text-left text-sm leading-snug line-clamp-2 break-words ${muted}`}>
+          {activeWidgetMeta.description}
+        </p>
+      </div>
+    );
+  };
+
+  const renderGalleryDimensionLabel = () => {
+    if (!widgetRenderedSize) return null;
+    return (
+      <div
+        data-gallery-dimension
+        className="w-full flex flex-shrink-0 justify-center text-center"
+        style={{
+          marginTop: GALLERY_DIMENSION_GAP_PX,
+          paddingBottom: 2,
+        }}
+      >
+        <span
+          className={`font-mono text-sm font-semibold tabular-nums ${
+            darkMode ? 'text-gray-300' : 'text-gray-700'
+          }`}
+        >
+          {widgetRenderedSize.width} × {widgetRenderedSize.height}
+        </span>
+      </div>
+    );
+  };
+
+  const renderGalleryWidgetStack = (frame: React.ReactNode) => (
+    <div
+      data-gallery-widget-unit
+      className="flex flex-col items-stretch w-fit max-w-full box-border"
+    >
+      {renderGalleryTitleBlock()}
+      {frame}
+      {renderGalleryDimensionLabel()}
+    </div>
+  );
+
+  const galleryFrameProps = (extraClassName = ''): { className: string; style: CSSProperties } => ({
+    className: [extraClassName, 'gallery-widget-frame'].filter(Boolean).join(' '),
+    style: galleryFrameStyle,
+  });
+
+  const renderGalleryFramedWidget = (widget: React.ReactNode, extraClassName = '') => {
+    const frame = galleryFrameProps(extraClassName);
+    return (
+      <div
+        ref={widgetMeasureRef}
+        className={
+          isStreetViewPlayground
+            ? `${streetViewShellMaxWidthClass} w-fit max-w-full ${frame.className}`
+            : `w-fit max-w-full flex-shrink-0 ${frame.className}`
+        }
+        style={{
+          ...frame.style,
+          borderRadius: isStreetViewPlayground ? streetViewBorderRadius(borderRadius) : borderRadius,
+        }}
+      >
+        {widget}
+      </div>
+    );
+  };
+
   const regionsByCountry = useMemo(() => {
     const map = new Map<string, typeof DEMO_REGIONS>();
     for (const region of DEMO_REGIONS) {
@@ -651,7 +966,8 @@ function HomeContent() {
   const renderWidget = () => {
     const commonProps = widgetCommonProps;
     const loc = locationProps;
-    const widgetKey = `${activeWidget}-${demoRegionId}`;
+    const widgetKey = `${activeWidget}-${demoRegionId}-${galleryDemoResetKey}`;
+    const galleryDemoProps = { galleryAutoLoadDemo: true, galleryDemoResetKey };
 
     switch (activeWidget) {
       case 'nhl':
@@ -663,9 +979,9 @@ function HomeContent() {
       case 'citibike':
         return <CitiBikeFinder key={widgetKey} {...commonProps} {...loc} />;
       case 'directions':
-        return <DirectionsEmbed key={widgetKey} {...commonProps} {...loc} />;
+        return <DirectionsEmbed key={widgetKey} {...commonProps} {...loc} {...galleryDemoProps} />;
       case 'truck':
-        return <TruckRouting key={widgetKey} {...commonProps} {...loc} />;
+        return <TruckRouting key={widgetKey} {...commonProps} {...loc} {...galleryDemoProps} />;
       case 'truck-route-planner':
         return (
           <TruckRoutePlanner
@@ -707,6 +1023,7 @@ function HomeContent() {
       case 'custom-route':
         return (
           <CustomRouteWidget
+            key={widgetKey}
             mode="builder"
             apiKey={API_KEY}
             theme={darkMode ? 'dark' : 'light'}
@@ -722,7 +1039,7 @@ function HomeContent() {
             height={920}
             title="Coastal Delivery Route"
             description="Prepared for Acme Logistics"
-            waypoints={[]}
+            waypoints={customRouteGalleryWaypoints(demoRegionId)}
             routeType="fastest"
             unit="m"
             markerStyle="lettered"
@@ -753,7 +1070,7 @@ function HomeContent() {
           />
         );
       case 'multistop':
-        return <MultiStopPlanner key={widgetKey} {...commonProps} {...loc} maxStops={50} />;
+        return <MultiStopPlanner key={widgetKey} {...commonProps} {...loc} {...galleryDemoProps} maxStops={50} />;
       case 'listing-tour':
         return <ListingTourPlanner key={widgetKey} {...commonProps} />;
       case 'delivery':
@@ -812,39 +1129,20 @@ function HomeContent() {
     return (
       <GalleryMapBasemapProvider value={galleryMapBasemap}>
       <div className="min-h-screen flex items-center justify-center bg-gray-100 p-2 md:p-4">
-        <div className="w-full flex justify-center" ref={widgetViewportRef}>
-          <div
-            className="w-full relative"
-            style={{
-              height: scaledHeight != null ? `${scaledHeight}px` : undefined,
-              transition: 'height 180ms ease',
-            }}
-          >
-            <div
-              className={
-                activeWidget === 'streetview-showcase'
-                  ? streetViewShellMaxWidthClass
-                  : 'w-full md:w-auto'
-              }
-              ref={widgetMeasureRef}
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: '50%',
-                transform: widgetScale < 1 ? `translateX(-50%) scale(${widgetScale})` : 'translateX(-50%)',
-                transformOrigin: 'top center',
-                transition: 'transform 180ms ease',
-                borderRadius:
-                  activeWidget === 'streetview-showcase' ? streetViewBorderRadius(borderRadius) : borderRadius,
-                boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-                overflow: 'hidden',
-                width: activeWidget === 'streetview-showcase' ? '100%' : 'fit-content',
-                maxWidth: activeWidget === 'streetview-showcase' ? undefined : '100%',
-              }}
-            >
-              {renderWidget()}
-            </div>
-          </div>
+        <div
+          className={
+            activeWidget === 'streetview-showcase' ? streetViewShellMaxWidthClass : 'w-full md:w-auto'
+          }
+          ref={widgetMeasureRef}
+          style={{
+            borderRadius:
+              activeWidget === 'streetview-showcase' ? streetViewBorderRadius(borderRadius) : borderRadius,
+            overflow: 'hidden',
+            width: activeWidget === 'streetview-showcase' ? '100%' : 'fit-content',
+            maxWidth: activeWidget === 'streetview-showcase' ? undefined : '100%',
+          }}
+        >
+          {renderWidget()}
         </div>
       </div>
       </GalleryMapBasemapProvider>
@@ -853,7 +1151,8 @@ function HomeContent() {
 
   return (
     <GalleryMapBasemapProvider value={galleryMapBasemap}>
-    <div className="min-h-screen bg-gray-50 flex" style={{ minHeight: '100vh' }}>
+    <GalleryChromeProvider hideWidgetHeader>
+    <div className={`h-screen min-h-screen flex overflow-hidden ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>
       {/* Mobile overlay */}
       {sidebarMobileOpen && (
         <div className="fixed inset-0 bg-black/40 z-[60] md:hidden" onClick={() => setSidebarMobileOpen(false)} />
@@ -862,27 +1161,35 @@ function HomeContent() {
       {/* Sidebar (desktop) — expands to full width or collapses to icon rail */}
       <aside
         className={[
-          'bg-white border-r border-gray-200 flex-shrink-0',
-          'hidden md:flex md:flex-col',
-          'h-screen sticky top-0',
-          'transition-[width] duration-200 ease-in-out',
+          'flex-shrink-0 hidden md:flex md:flex-col h-screen sticky top-0 z-30',
+          'transition-[width] duration-200 ease-in-out border-r',
+          darkMode ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200',
           sidebarHidden ? 'w-[60px]' : 'w-[280px]',
         ].join(' ')}
       >
-        {/* Header */}
-        <div className={`h-14 flex items-center border-b border-gray-200 ${sidebarHidden ? 'justify-center px-0' : 'justify-between px-3'}`}>
+        <div
+          className={[
+            'flex items-center border-b flex-shrink-0',
+            darkMode ? 'border-gray-800' : 'border-gray-200',
+            sidebarHidden ? 'h-14 justify-center px-0' : 'h-[4.25rem] justify-between gap-2 px-3',
+          ].join(' ')}
+        >
           {!sidebarHidden && (
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <img src="/brand/mq-directions-arrow.svg" alt="MapQuest" className="w-9 h-9 flex-shrink-0" />
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-gray-900 truncate">Widgets</div>
-                <div className="text-[11px] text-gray-500 truncate">Pick a widget</div>
+                <div
+                  className={`text-sm font-semibold leading-tight ${darkMode ? 'text-white' : 'text-gray-900'}`}
+                  title="⌘K search · J/K or ↑↓ switch widgets"
+                >
+                  Widget Gallery
+                </div>
               </div>
             </div>
           )}
           <button
             type="button"
-            className="p-2 rounded-lg hover:bg-gray-100 text-gray-500 transition-colors"
+            className={`p-2 rounded-lg transition-colors ${darkMode ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-500'}`}
             onClick={toggleSidebarHidden}
             title={sidebarHidden ? 'Expand menu' : 'Collapse menu'}
           >
@@ -890,98 +1197,89 @@ function HomeContent() {
           </button>
         </div>
 
-        {/* Nav — full labels or icon-only depending on collapsed state */}
-        <nav className="flex-1 min-h-0 overflow-y-auto p-2 prism-scrollbar">
-          {sidebarHidden ? (
-            /* ——— Collapsed icon rail ——— */
-            <div className="flex flex-col items-center gap-1 pt-1">
-              {WIDGETS.filter((w) => !INTERNAL_IDS.has(w.id) || showInternal).map((w) => {
-                const isActive = activeWidget === w.id;
-                const href = `/?widget=${w.id}`;
-                const isBranded = w.section === 'branded';
-                return (
-                  <Link
-                    key={w.id}
-                    href={href}
-                    onClick={() => handleWidgetSelect(w.id)}
-                    onMouseEnter={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      setIconTooltip({ name: w.name, top: rect.top + rect.height / 2, left: rect.right });
-                    }}
-                    onMouseLeave={() => setIconTooltip(null)}
-                    className={[
-                      'relative w-10 h-10 flex items-center justify-center rounded-xl transition-all',
-                      isActive ? 'bg-blue-50 ring-1 ring-blue-200' : 'hover:bg-gray-100',
-                    ].join(' ')}
-                  >
-                    <WidgetMenuIcon widget={w} isActive={isActive} accentColor={accentColor} isBranded={isBranded} variant="rail" />
-                    {isActive && (
-                      <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full" style={{ backgroundColor: accentColor }} />
-                    )}
-                  </Link>
-                );
-              })}
+        {!sidebarHidden && (
+          <div className={`px-3 py-2.5 flex-shrink-0 border-b ${darkMode ? 'border-gray-800' : 'border-gray-200'}`}>
+            <label
+              className="sr-only"
+              htmlFor="gallery-widget-search"
+              title="⌘K search · J/K or ↑↓ switch widgets"
+            >
+              Search widgets
+            </label>
+            <div className="relative">
+              <Search
+                className={`absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}
+                aria-hidden
+              />
+              <input
+                ref={gallerySearchRef}
+                id="gallery-widget-search"
+                type="search"
+                value={widgetSearch}
+                onChange={(e) => setWidgetSearch(e.target.value)}
+                placeholder="Search widgets…"
+                className={[
+                  'w-full h-9 pl-9 pr-14 rounded-lg text-sm outline-none transition-colors',
+                  darkMode
+                    ? 'bg-gray-800 border border-gray-700 text-gray-100 placeholder:text-gray-500 focus:border-blue-600'
+                    : 'bg-gray-50 border border-gray-200 text-gray-900 placeholder:text-gray-400 focus:border-blue-400',
+                ].join(' ')}
+              />
+              <kbd
+                className={[
+                  'absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none rounded px-1.5 py-0.5 text-xs font-bold tracking-tight',
+                  darkMode ? 'bg-gray-700 text-gray-100 border border-gray-500' : 'bg-white text-gray-700 border border-gray-400',
+                ].join(' ')}
+                title="Focus search (⌘K on Mac, Ctrl K on Windows). J/K or arrow keys switch widgets when not typing."
+              >
+                {typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
+              </kbd>
             </div>
-          ) : (
-            /* ——— Expanded full menu ——— */
-            (['routing', 'other', 'branded'] as MenuSection[]).map((section) => {
-              const sectionWidgets = WIDGETS.filter((w) => w.section === section && (!INTERNAL_IDS.has(w.id) || showInternal));
-              if (sectionWidgets.length === 0) return null;
-              const isCollapsed = collapsedSections[section];
-              const hasActive = sectionWidgets.some((w) => w.id === activeWidget);
-              return (
-                <div key={section}>
-                  <button
-                    onClick={() => setCollapsedSections((prev) => ({ ...prev, [section]: !prev[section] }))}
-                    className="w-full mx-1 mt-3 mb-1 px-2 flex items-center gap-2 group cursor-pointer"
-                  >
-                    <ChevronDown className={`w-3 h-3 text-gray-400 transition-transform ${isCollapsed ? '-rotate-90' : ''}`} />
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 group-hover:text-gray-600 transition-colors">
-                      {SECTION_LABELS[section]}
-                    </span>
-                    <div className="flex-1 h-px bg-gray-200" />
-                    {isCollapsed && hasActive && (
-                      <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: accentColor }} />
-                    )}
-                  </button>
-                  {!isCollapsed && sectionWidgets.map((w) => {
-                    const isActive = activeWidget === w.id;
-                    const href = `/?widget=${w.id}`;
-                    const isBranded = section === 'branded';
-                    return (
-                      <Link
-                        key={w.id}
-                        href={href}
-                        onClick={() => handleWidgetSelect(w.id)}
-                        className={[
-                          'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all',
-                          isActive ? 'bg-blue-50 border border-blue-200' : 'hover:bg-gray-50 border border-transparent',
-                        ].join(' ')}
-                      >
-                        <WidgetMenuIcon widget={w} isActive={isActive} accentColor={accentColor} isBranded={isBranded} />
-                        <div className="min-w-0 flex-1">
-                          <div className={`text-sm font-medium truncate ${isActive ? 'text-blue-700' : 'text-gray-900'}`}>
-                            {w.name}
-                          </div>
-                          <div className="text-xs text-gray-500 truncate">{w.description}</div>
-                        </div>
-                        {isActive && <Check className="w-4 h-4 text-blue-500 flex-shrink-0" />}
-                      </Link>
-                    );
-                  })}
-                </div>
-              );
-            })
-          )}
+          </div>
+        )}
+
+        <nav className="flex-1 min-h-0 overflow-y-auto p-2 prism-scrollbar pb-3 max-md:pb-16">
+          {renderSidebarSections({ collapsedRail: sidebarHidden })}
         </nav>
 
-        {/* Fixed tooltip for collapsed icon rail (rendered outside overflow container) */}
-        {sidebarHidden && iconTooltip && (
+        <div
+          className={[
+            'flex-shrink-0 h-14 px-3 flex items-center gap-2',
+            darkMode ? 'bg-gray-900' : 'bg-white',
+          ].join(' ')}
+        >
+          <div className="min-w-0 flex-1">
+            <p className={`text-sm font-medium truncate ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>MapQuest Demo</p>
+            <p className={`text-[11px] truncate ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>Widget gallery</p>
+          </div>
+          <button
+            type="button"
+            className={`p-1.5 rounded-lg ${darkMode ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-500'}`}
+            onClick={() => setShowSettings(true)}
+            title="Gallery settings"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
+
+        {iconTooltip && (
           <div
-            className="pointer-events-none fixed px-2.5 py-1.5 rounded-lg bg-gray-900 text-white text-xs font-medium whitespace-nowrap shadow-lg z-[9999]"
+            className="pointer-events-none fixed z-[9999] max-w-[240px] rounded-lg bg-gray-900 text-white text-xs shadow-lg"
             style={{ top: iconTooltip.top, left: iconTooltip.left + 8, transform: 'translateY(-50%)' }}
           >
-            {iconTooltip.name}
+            {sidebarHidden ? (
+              <div className="px-2.5 py-1.5 font-medium leading-snug">{iconTooltip.name}</div>
+            ) : null}
+            {iconTooltip.description ? (
+              <div
+                className={[
+                  'px-2.5 py-2 text-[11px] leading-snug text-gray-200',
+                  sidebarHidden && iconTooltip.description ? 'border-t border-gray-700' : '',
+                ].join(' ')}
+              >
+                {iconTooltip.description}
+              </div>
+            ) : null}
             <div className="absolute right-full top-1/2 -translate-y-1/2 border-[5px] border-transparent border-r-gray-900" />
           </div>
         )}
@@ -990,236 +1288,198 @@ function HomeContent() {
       {/* Mobile drawer */}
       <aside
         className={[
-          'fixed top-0 bottom-0 left-0 bg-white border-r border-gray-200 z-[70] w-[280px] md:hidden',
+          'fixed top-0 bottom-0 left-0 z-[70] w-[280px] md:hidden flex flex-col',
+          'border-r transition-transform',
+          darkMode ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200',
           sidebarMobileOpen ? 'translate-x-0' : '-translate-x-full',
-          'transition-transform',
         ].join(' ')}
       >
-        <div className="h-14 px-4 flex items-center justify-between border-b border-gray-200">
-          <div className="text-sm font-semibold text-gray-900">Widgets</div>
-          <button className="p-2 rounded-lg hover:bg-gray-100 text-gray-600" onClick={() => setSidebarMobileOpen(false)}>
+        <div
+          className={`h-14 px-3 flex items-center justify-between border-b flex-shrink-0 ${darkMode ? 'border-gray-800' : 'border-gray-200'}`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <img src="/brand/mq-directions-arrow.svg" alt="" className="w-8 h-8 flex-shrink-0" />
+            <span className={`text-sm font-semibold ${darkMode ? 'text-white' : 'text-gray-900'}`}>Widget Gallery</span>
+          </div>
+          <button
+            type="button"
+            className={`p-2 rounded-lg ${darkMode ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-600'}`}
+            onClick={() => setSidebarMobileOpen(false)}
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <nav className="h-[calc(100%-56px)] overflow-y-auto p-2 prism-scrollbar">
-          {(['routing', 'other', 'branded'] as MenuSection[]).map((section) => {
-            const sectionWidgets = WIDGETS.filter((w) => w.section === section && (!INTERNAL_IDS.has(w.id) || showInternal));
-            if (sectionWidgets.length === 0) return null;
-            const isCollapsed = collapsedSections[section];
-            const hasActive = sectionWidgets.some((w) => w.id === activeWidget);
-            return (
-              <div key={section}>
-                <button
-                  onClick={() => setCollapsedSections((prev) => ({ ...prev, [section]: !prev[section] }))}
-                  className="w-full mx-1 mt-3 mb-1 px-2 flex items-center gap-2 group cursor-pointer"
-                >
-                  <ChevronDown className={`w-3 h-3 text-gray-400 transition-transform ${isCollapsed ? '-rotate-90' : ''}`} />
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 group-hover:text-gray-600 transition-colors">
-                    {SECTION_LABELS[section]}
-                  </span>
-                  <div className="flex-1 h-px bg-gray-200" />
-                  {isCollapsed && hasActive && (
-                    <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: accentColor }} />
-                  )}
-                </button>
-                {!isCollapsed && sectionWidgets.map((w) => {
-                  const isActive = activeWidget === w.id;
-                  const href = `/?widget=${w.id}`;
-                  const isBranded = section === 'branded';
-                  return (
-                    <Link
-                      key={w.id}
-                      href={href}
-                      onClick={() => handleWidgetSelect(w.id)}
-                      className={[
-                        'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all',
-                        isActive ? 'bg-blue-50 border border-blue-200' : 'hover:bg-gray-50 border border-transparent',
-                      ].join(' ')}
-                    >
-                      <WidgetMenuIcon widget={w} isActive={isActive} accentColor={accentColor} isBranded={isBranded} />
-                      <div className="min-w-0 flex-1">
-                        <div className={`text-sm font-medium truncate ${isActive ? 'text-blue-700' : 'text-gray-900'}`}>{w.name}</div>
-                        <div className="text-xs text-gray-500 truncate">{w.description}</div>
-                      </div>
-                      {isActive && <Check className="w-4 h-4 text-blue-500 flex-shrink-0" />}
-                    </Link>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </nav>
+        <div className={`px-3 py-2 flex-shrink-0 border-b ${darkMode ? 'border-gray-800' : 'border-gray-200'}`}>
+          <div className="relative">
+            <Search
+              className={`absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}
+              aria-hidden
+            />
+            <input
+              type="search"
+              value={widgetSearch}
+              onChange={(e) => setWidgetSearch(e.target.value)}
+              placeholder="Search widgets…"
+              title="⌘K search · J/K or ↑↓ switch widgets"
+              className={[
+                'w-full h-9 pl-9 pr-14 rounded-lg text-sm outline-none',
+                darkMode
+                  ? 'bg-gray-800 border border-gray-700 text-gray-100 placeholder:text-gray-500'
+                  : 'bg-gray-50 border border-gray-200 text-gray-900 placeholder:text-gray-400',
+              ].join(' ')}
+            />
+            <kbd
+              className={[
+                'absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none rounded px-1.5 py-0.5 text-xs font-bold tracking-tight',
+                darkMode ? 'bg-gray-700 text-gray-100 border border-gray-500' : 'bg-white text-gray-700 border border-gray-400',
+              ].join(' ')}
+              title="Focus search (⌘K on Mac, Ctrl K on Windows). J/K or arrow keys switch widgets when not typing."
+            >
+              {typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
+            </kbd>
+          </div>
+        </div>
+        <nav className="flex-1 min-h-0 overflow-y-auto p-2 prism-scrollbar">{renderSidebarSections({ collapsedRail: false, onSelect: () => setSidebarMobileOpen(false) })}</nav>
+        <div
+          className={[
+            'flex-shrink-0 h-14 px-3 flex items-center gap-2',
+            darkMode ? 'bg-gray-900' : 'bg-white',
+          ].join(' ')}
+        >
+          <div className="min-w-0 flex-1">
+            <p className={`text-sm font-medium truncate ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>MapQuest Demo</p>
+          </div>
+          <button
+            type="button"
+            className={`p-1.5 rounded-lg ${darkMode ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-500'}`}
+            onClick={() => {
+              setSidebarMobileOpen(false);
+              setShowSettings(true);
+            }}
+            title="Gallery settings"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       </aside>
 
-      {/* Main */}
-      <div className="flex-1 min-w-0">
-        <div className="p-2 md:p-6">
-          <div className="max-w-[min(100%,2400px)] mx-auto">
-            {/* Header: toolbar only (no widget title in the canvas) */}
-            <div className="mb-6 flex w-full items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <button
-                  className="md:hidden p-2.5 rounded-xl bg-white text-gray-600 shadow-lg shadow-gray-200/80 hover:shadow-xl hover:bg-gray-50 transition-all"
-                  onClick={() => setSidebarMobileOpen(true)}
-                  title="Open widget menu"
-                >
-                  <Menu className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <button
-                  onClick={copyPermalink}
-                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-white text-gray-600 shadow-lg shadow-gray-200/80 hover:shadow-xl hover:bg-gray-50 transition-all"
-                  title="Copy shareable widget link"
-                >
-                  {copiedLink ? <Check className="w-4 h-4 text-green-500" /> : <Link2 className="w-4 h-4" />}
-                  <span className="hidden sm:inline text-sm">{copiedLink ? 'Copied!' : 'Share'}</span>
-                </button>
-                <button
-                  onClick={() => setDarkMode(!darkMode)}
-                  className="p-2.5 rounded-xl bg-white text-gray-600 shadow-lg shadow-gray-200/80 hover:shadow-xl hover:bg-gray-50 transition-all"
-                  title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-                >
-                  {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-                </button>
-                <a
-                  href="/embed-guide.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium bg-white text-gray-600 shadow-lg shadow-gray-200/80 hover:shadow-xl hover:bg-gray-50 transition-all no-underline"
-                  title="Embedding guide for customers"
-                >
-                  <BookOpen className="w-4 h-4" />
-                  <span className="hidden sm:inline">Embed Guide</span>
-                </a>
-                <button
-                  onClick={() => setShowSettings(true)}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium bg-white text-gray-600 shadow-lg shadow-gray-200/80 hover:shadow-xl hover:bg-gray-50 transition-all"
-                >
-                  <Settings className="w-4 h-4" />
-                  <span className="hidden sm:inline">Customize</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Widget Display (auto-scales on iPad/tablet to prevent clipping) */}
-            <div
-              className={`relative z-10 flex w-full justify-center ${isTruckRouteDemo ? 'px-2' : ''} ${isMapStylesDemo ? 'px-1' : ''} ${showSettings && settingsTab !== 'theme' ? 'invisible pointer-events-none' : ''}`}
-              aria-hidden={showSettings}
-              ref={widgetViewportRef}
+      {/* Canvas — dot grid edge-to-edge */}
+      <main
+        data-mq-gallery
+        className={[
+          'relative flex-1 min-w-0 min-h-0 flex flex-col',
+          showSettings && settingsTab !== 'theme' ? 'invisible pointer-events-none' : '',
+        ].join(' ')}
+        style={{
+          backgroundColor: darkMode ? '#0c1018' : '#f1f5f9',
+          backgroundImage: stagingDotGrid,
+          backgroundSize: '20px 20px',
+        }}
+        aria-hidden={showSettings && settingsTab !== 'theme'}
+      >
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-50 flex items-start justify-end gap-2 p-3">
+          <button
+            type="button"
+            className={`md:hidden pointer-events-auto fixed left-3 top-3 z-50 h-8 w-8 items-center justify-center ${floatingChromeSecondary}`}
+            onClick={() => setSidebarMobileOpen(true)}
+            title="Open widget menu"
+          >
+            <Menu className="w-3.5 h-3.5" />
+          </button>
+          <div className="pointer-events-auto flex items-center gap-1.5 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setGalleryDemoResetKey((k) => k + 1)}
+              className={floatingChromeSecondary}
+              title="Reset demo to initial state"
             >
-              <div
-                className="relative w-full"
-                style={{
-                  height: !isMapStylesDemo
-                    ? `${scaledHeight ?? 640}px`
-                    : undefined,
-                  minHeight: !isMapStylesDemo
-                    ? `${scaledHeight ?? 640}px`
-                    : undefined,
-                  transition: 'height 180ms ease',
-                }}
-              >
-                {isMapStylesDemo ? (
-                  <div
-                    ref={widgetMeasureRef}
-                    className="mx-auto flex w-full min-w-0 max-w-[1560px] flex-col gap-5 xl:flex-row xl:items-start xl:justify-center"
-                  >
-                    <div
-                      className="w-full min-w-0 xl:flex-1 xl:max-w-[1120px]"
-                      style={{
-                        borderRadius,
-                        boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      {renderWidget()}
-                    </div>
-                    <MapStylesGetStylePanel
-                      selection={mapStylesSelection}
-                      darkMode={mapStylesShellDark}
-                      accentColor={accentColor}
-                      borderRadius={borderRadius}
-                      className="w-full min-w-0 xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
-                      flyover={{
-                        mapRef: mapStylesFlyover.mapRef,
-                        mapReady: mapStylesFlyover.mapReady,
-                        mapGeneration: mapStylesFlyover.mapGeneration,
-                        recordingMode: mapStylesFlyover.recordingMode,
-                        onRecordingModeChange: mapStylesFlyover.setRecordingMode,
-                        onPlaybackActiveChange: mapStylesFlyover.setFlyoverPlaying,
-                        recordingFrame: mapStylesFlyover.recordingFrame,
-                        onRecordingFrameChange: mapStylesFlyover.setRecordingFrame,
-                      }}
-                    />
-                  </div>
-                ) : isTruckRouteDemo ? (
-                  <div
-                    ref={widgetMeasureRef}
-                    className="flex flex-col xl:flex-row gap-5 items-stretch xl:items-start"
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: '50%',
-                      transform:
-                        widgetScale < 1
-                          ? `translateX(-50%) scale(${widgetScale})`
-                          : 'translateX(-50%)',
-                      transformOrigin: 'top center',
-                      transition: 'transform 180ms ease',
-                      width: 'fit-content',
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Reset demo</span>
+            </button>
+            <button
+              type="button"
+              onClick={copyPermalink}
+              className={floatingChromeSecondary}
+              title="Copy shareable widget link"
+            >
+              {copiedLink ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Link2 className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{copiedLink ? 'Copied!' : 'Share'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDarkMode(!darkMode)}
+              className={floatingChromeSecondary}
+              title="Toggle dark mode"
+            >
+              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+            <a
+              href="/embed-guide.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`${floatingChromeSecondary} no-underline`}
+              title="Embedding guide for customers"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Embed Guide</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              className={`${floatingToolbarBtnPrimary} !text-white`}
+              style={{ backgroundColor: accentColor, borderColor: 'transparent' }}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Customize</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="relative z-10 flex-1 min-h-0 overflow-auto">
+          <div className="relative flex w-full min-h-full justify-center items-start px-12 pb-12 pt-[124px] box-border">
+            <div className="min-w-0 max-w-full">
+              {isMapStylesDemo ? (
+                <div className="mx-auto flex w-full min-w-0 max-w-[1560px] flex-col gap-5 xl:flex-row xl:items-start xl:justify-center">
+                  {renderGalleryWidgetStack(
+                    renderGalleryFramedWidget(renderWidget(), 'w-full min-w-0 xl:flex-1 xl:max-w-[1120px]'),
+                  )}
+                  <MapStylesGetStylePanel
+                    selection={mapStylesSelection}
+                    darkMode={mapStylesShellDark}
+                    accentColor={accentColor}
+                    borderRadius={borderRadius}
+                    className="w-full min-w-0 xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
+                    flyover={{
+                      mapRef: mapStylesFlyover.mapRef,
+                      mapReady: mapStylesFlyover.mapReady,
+                      mapGeneration: mapStylesFlyover.mapGeneration,
+                      recordingMode: mapStylesFlyover.recordingMode,
+                      onRecordingModeChange: mapStylesFlyover.setRecordingMode,
+                      onPlaybackActiveChange: mapStylesFlyover.setFlyoverPlaying,
+                      recordingFrame: mapStylesFlyover.recordingFrame,
+                      onRecordingFrameChange: mapStylesFlyover.setRecordingFrame,
                     }}
-                  >
-                    <div
-                      className="flex-shrink-0"
-                      style={{
-                        borderRadius,
-                        boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      {renderWidget()}
-                    </div>
-                    <TruckRoutePlannerApiPanel
-                      trace={truckRouteTrace}
-                      darkMode={darkMode}
-                      borderRadius={borderRadius}
-                      className="w-full xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
-                    />
-                  </div>
-                ) : (
-                  <div
-                    ref={widgetMeasureRef}
-                    className={
-                      isStreetViewPlayground
-                        ? streetViewShellMaxWidthClass
-                        : 'w-full max-w-full md:w-auto'
-                    }
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: '50%',
-                      transform:
-                        widgetScale < 1
-                          ? `translateX(-50%) scale(${widgetScale})`
-                          : 'translateX(-50%)',
-                      transformOrigin: 'top center',
-                      transition: 'transform 180ms ease',
-                      borderRadius: isStreetViewPlayground ? streetViewBorderRadius(borderRadius) : borderRadius,
-                      boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-                      overflow: 'hidden',
-                      width: isStreetViewPlayground ? '100%' : 'fit-content',
-                      maxWidth: isStreetViewPlayground ? undefined : '100%',
-                    }}
-                  >
-                    {renderWidget()}
-                  </div>
-                )}
-              </div>
+                  />
+                </div>
+              ) : isTruckRouteDemo ? (
+                <div className="flex flex-col xl:flex-row gap-5 items-stretch xl:items-start max-w-full w-fit">
+                  {renderGalleryWidgetStack(
+                    renderGalleryFramedWidget(renderWidget(), 'flex-shrink-0 w-fit max-w-full'),
+                  )}
+                  <TruckRoutePlannerApiPanel
+                    trace={truckRouteTrace}
+                    darkMode={darkMode}
+                    borderRadius={borderRadius}
+                    className="w-full xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
+                  />
+                </div>
+              ) : (
+                renderGalleryWidgetStack(renderGalleryFramedWidget(renderWidget()))
+              )}
             </div>
           </div>
         </div>
-      </div>
+      </main>
 
       {/* Settings Modal */}
       {showSettings && (
@@ -1725,6 +1985,7 @@ function HomeContent() {
         </div>
       )}
     </div>
+    </GalleryChromeProvider>
     </GalleryMapBasemapProvider>
   );
 }

@@ -26,6 +26,56 @@ body {
   font-family: ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Gallery: MapQuest logo on map only — hide in-card powered-by strips */
+[data-mq-gallery] .prism-footer {
+  display: none !important;
+}
+
+/* Single gallery elevation + frame chrome (inner .prism-widget flattened in widget-base.css). */
+[data-mq-gallery] .gallery-widget-frame {
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--bg-widget);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--elevation-high);
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
+}
+
+/* Title, frame, and dimension share one column width */
+[data-mq-gallery] [data-gallery-widget-unit] {
+  box-sizing: border-box;
+}
+
+/* Dimension readout lives outside the framed widget (sibling below .gallery-widget-frame) */
+[data-mq-gallery] [data-gallery-dimension] {
+  position: relative;
+  z-index: auto;
+  flex-shrink: 0;
+}
+
+[data-mq-gallery] .gallery-widget-frame .prism-widget,
+[data-mq-gallery] .gallery-widget-frame .leaflet-container,
+[data-mq-gallery] .gallery-widget-frame .mapquest-map {
+  border-radius: inherit;
+}
+
+[data-mq-gallery] .gallery-widget-frame .mapquest-map:not(.mapquest-map--chrome-visible) {
+  overflow: hidden;
+}
+
+/* Directions: zoom lower on map; Favorites sit on widget top-right */
+.directions-embed-widget .maplibregl-ctrl-bottom-right {
+  right: 14px;
+  bottom: 3.25rem;
+}
+
+/* Custom Route: nudge zoom control 25px left of default top-right position */
+.custom-route-widget .maplibregl-ctrl-top-right {
+  transform: translateX(-25px);
+}
+
 /* Desktop readability: apply a consistent 10% scale-up across widgets (mirrors common browser zoom usage).
    Using root font-size scales Tailwind's rem-based sizing without breaking fixed-width widget layouts. */
 /* Apply the 10% bump only on desktop (exclude iPad/tablet widths) */

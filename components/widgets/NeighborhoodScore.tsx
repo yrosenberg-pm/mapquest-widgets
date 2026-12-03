@@ -771,9 +771,9 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
         layout="inline"
         icon={<MapPin className="w-4 h-4" />}
       />
-      <div className="flex flex-col md:flex-row md:h-[700px]">
+      <div className="flex w-full min-w-0 flex-col md:h-[700px] md:flex-row">
         {/* Map + Chat overlay - shown first on mobile */}
-        <div className="relative h-[300px] md:h-auto md:flex-1 md:order-2">
+        <div className="relative h-[300px] w-full min-w-0 md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
             apiKey={apiKey}
             center={mapCenter}

@@ -344,7 +344,7 @@ export default function CoffeeShopFinder({
 
   return (
     <div
-      className="prism-widget w-full md:w-[900px]"
+      className="prism-widget w-full md:w-[1125px]"
       {...prismWidgetThemeProps(darkMode)}
       style={
         {
@@ -353,8 +353,8 @@ export default function CoffeeShopFinder({
         } as React.CSSProperties
       }
     >
-      <div className="flex flex-col md:flex-row md:h-[520px]">
-        <div className="min-w-0 h-[300px] md:h-auto md:flex-1 md:order-2">
+      <div className="flex flex-col md:flex-row md:h-[650px]">
+        <div className="min-w-0 h-[375px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
             apiKey={apiKey}
             center={mapCenter}
@@ -370,7 +370,7 @@ export default function CoffeeShopFinder({
         </div>
 
         <div
-          className="w-full md:w-80 flex flex-col border-t md:border-t-0 md:border-r md:order-1 flex-1 md:flex-initial min-h-[300px] md:min-h-0"
+          className="w-full md:w-[400px] flex flex-col border-t md:border-t-0 md:border-r md:order-1 flex-1 md:flex-initial min-h-[375px] md:min-h-0"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <div

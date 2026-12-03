@@ -1,7 +1,7 @@
 // components/widgets/TruckRouting.tsx
 'use client';
 
-import { useState, useEffect, useRef, useCallback, forwardRef, useImperativeHandle } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react';
 import { Navigation, Truck, Loader2, ChevronDown, ChevronUp, Clock, Settings2 } from 'lucide-react';
 import { jitter, sleep } from '@/lib/gallery/jitter';
 import { geocode, searchPlaces } from '@/lib/mapquest';
@@ -93,6 +93,8 @@ interface TruckRoutingProps extends DemoMapProps {
   routeRevealDurationMs?: number;
   /** Scripted gallery build (empty form → staged fill). */
   galleryScriptedDemo?: boolean;
+  galleryAutoLoadDemo?: boolean;
+  galleryDemoResetKey?: number;
   /** Keep road/street basemap at all zoom levels (no satellite auto-switch). */
   lockBasemap?: 'road';
   /** Map center/zoom before route coords exist (gallery). */
@@ -137,6 +139,52 @@ function metersToFeet(m: number) {
 
 function feetToMeters(ft: number) {
   return ft / 3.28084;
+}
+
+function boundsFromLatLngs(
+  coords: { lat: number; lng: number }[],
+): { north: number; south: number; east: number; west: number } | null {
+  if (coords.length === 0) return null;
+  let north = coords[0].lat;
+  let south = coords[0].lat;
+  let east = coords[0].lng;
+  let west = coords[0].lng;
+  for (let i = 1; i < coords.length; i++) {
+    const c = coords[i];
+    if (!Number.isFinite(c.lat) || !Number.isFinite(c.lng)) continue;
+    if (c.lat > north) north = c.lat;
+    if (c.lat < south) south = c.lat;
+    if (c.lng > east) east = c.lng;
+    if (c.lng < west) west = c.lng;
+  }
+  return { north, south, east, west };
+}
+
+/** Pad bounds so fitBounds doesn’t over-zoom on short segments. */
+function padRouteFitBounds(
+  b: { north: number; south: number; east: number; west: number },
+  padLat = 0.015,
+  padLng = 0.02,
+  minSpanLat = 0.01,
+  minSpanLng = 0.015,
+) {
+  let north = b.north + padLat;
+  let south = b.south - padLat;
+  let east = b.east + padLng;
+  let west = b.west - padLng;
+  let latSpan = north - south;
+  let lngSpan = east - west;
+  if (latSpan < minSpanLat) {
+    const mid = (north + south) / 2;
+    north = mid + minSpanLat / 2;
+    south = mid - minSpanLat / 2;
+  }
+  if (lngSpan < minSpanLng) {
+    const mid = (east + west) / 2;
+    east = mid + minSpanLng / 2;
+    west = mid - minSpanLng / 2;
+  }
+  return { north, south, east, west };
 }
 
 function samplePointsForElevation(points: Array<{ lat: number; lng: number }>, maxPoints: number) {
@@ -186,6 +234,8 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
     animateRouteReveal = false,
     routeRevealDurationMs = 1450,
     galleryScriptedDemo = false,
+    galleryAutoLoadDemo = false,
+    galleryDemoResetKey = 0,
     lockBasemap,
     mapViewOverride,
     mapFlyToKey = 0,
@@ -615,11 +665,6 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
   const mapCenter =
     resolveMapCenter(fromCoords || toCoords || mapViewOverride, defaultMapCenter);
 
-  const mapZoom =
-    fromCoords && toCoords && !galleryScriptedDemo
-      ? 10
-      : mapViewOverride?.zoom ?? (fromCoords && toCoords ? 10 : 4);
-
   const lockRoadBasemap = lockBasemap === 'road';
   const resolvedMapType = lockRoadBasemap
     ? darkMode
@@ -642,6 +687,63 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
   const showFooter = galleryReveal === 'full';
   const showRouteOnMap =
     routeVisualizationAllowed && !!(fromCoords && toCoords);
+
+  const mapZoom =
+    mapViewOverride?.zoom ??
+    (showRouteOnMap && routePolyline && routePolyline.length > 1
+      ? truckMapZoom
+      : fromCoords && toCoords
+        ? defaultMapZoom ?? 10
+        : defaultMapZoom ?? 4);
+
+  const truckMapFitBounds = useMemo(() => {
+    if (galleryScriptedDemo) return undefined;
+    if (!showRouteOnMap || !fromCoords || !toCoords) return undefined;
+    if (galleryAutoLoadDemo && (!routePolyline || routePolyline.length < 2)) return undefined;
+
+    const pts: { lat: number; lng: number }[] =
+      routePolyline && routePolyline.length >= 2 ? routePolyline : [fromCoords, toCoords];
+    const raw = boundsFromLatLngs(pts);
+    if (!raw) return undefined;
+
+    const rawSpan = Math.max(raw.north - raw.south, raw.east - raw.west);
+    const padLat = rawSpan > 0.45 ? 0.045 : rawSpan > 0.15 ? 0.03 : 0.018;
+    const padLng = rawSpan > 0.45 ? 0.055 : rawSpan > 0.15 ? 0.035 : 0.022;
+    const padded = padRouteFitBounds(raw, padLat, padLng);
+    const maxSpan = Math.max(padded.north - padded.south, padded.east - padded.west);
+    const maxZoom =
+      maxSpan > 3
+        ? 8
+        : maxSpan > 1.2
+          ? 9
+          : maxSpan > 0.45
+            ? 9
+            : maxSpan > 0.18
+              ? 10
+              : maxSpan > 0.06
+                ? 11
+                : maxSpan > 0.025
+                  ? 12
+                  : 13;
+    const fitKey =
+      galleryDemoResetKey * 1_000_000 + (routePolyline?.length ?? 0) + Math.round(maxSpan * 10_000);
+
+    return {
+      ...padded,
+      maxZoom,
+      padding: galleryAutoLoadDemo ? 96 : 72,
+      fitKey,
+      durationMs: 900,
+    };
+  }, [
+    galleryScriptedDemo,
+    galleryAutoLoadDemo,
+    showRouteOnMap,
+    fromCoords,
+    toCoords,
+    routePolyline,
+    galleryDemoResetKey,
+  ]);
 
   const revealSectionClass = (visible: boolean) =>
     [
@@ -732,6 +834,14 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
     }
   }, [route]);
 
+  useEffect(() => {
+    if (galleryScriptedDemo) return;
+    if (!galleryAutoLoadDemo && hasCalculatedRef.current) return;
+    if (!defaultFrom.trim() || !defaultTo.trim()) return;
+    hasCalculatedRef.current = false;
+    void calculateRoute({ applyInputs: true });
+  }, [galleryAutoLoadDemo, galleryDemoResetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Truck POIs "layer": fetch truck-friendly POIs along the generated route and render as POI markers.
   useEffect(() => {
     if (!showTruckPois) {
@@ -816,7 +926,7 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
     const constraint = constraints[field];
     return (
       <div>
-        <label className="text-[11px] font-medium mb-1 block" style={{ color: textMuted }}>
+        <label className="text-xs font-medium mb-1 block" style={{ color: textMuted }}>
           {label}
         </label>
         <div className="flex items-center gap-2">
@@ -916,6 +1026,7 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
                   : undefined
               }
               suppressRouteAutoFit={galleryScriptedDemo}
+              fitBounds={truckMapFitBounds}
               onBoundsChange={handleTruckBoundsChange}
               onMapReady={onMapReady}
               tilesRaggedReveal={mapTilesRaggedReveal}
@@ -1006,11 +1117,11 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
                         <div className="flex items-center gap-2">
                           {truckPoisLoading ? (
                             <Loader2 className="h-4 w-4 animate-spin" style={{ color: textMuted }} aria-hidden="true" />
-                          ) : (
+                          ) : truckPois.length > 0 ? (
                             <span className="text-xs tabular-nums" style={{ color: textMuted }}>
-                              {truckPois.length || 0}
+                              {truckPois.length}
                             </span>
-                          )}
+                          ) : null}
                           <button
                             type="button"
                             role="switch"
@@ -1435,13 +1546,11 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
             </div>
           )}
         </div>
-            ) : (
-              <div className="flex-1 min-h-0" />
-            )}
+            ) : null}
 
             {/* Fixed CTA footer */}
             <div
-              className="p-4 flex-shrink-0"
+              className="flex-shrink-0 mt-auto px-4 pt-3 pb-5"
               style={{
                 borderTop: `1px solid ${border}`,
                 background: 'var(--bg-panel)',
@@ -1455,7 +1564,7 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
                   (loading && !galleryScriptedDemo)
                 }
                 aria-busy={loading || undefined}
-                className={`prism-btn prism-btn-primary w-full ${!(loading || !from.trim() || !to.trim()) ? 'hover:brightness-110 transition-all' : ''}`}
+                className={`prism-btn prism-btn-primary w-full flex items-center justify-center gap-2 ${!(loading || !from.trim() || !to.trim()) ? 'hover:brightness-110 transition-all' : ''}`}
                 style={{ 
                   background: `linear-gradient(135deg, ${accentColor} 0%, ${accentColor}dd 100%)`,
                   boxShadow: `0 8px 20px ${accentColor}40`,

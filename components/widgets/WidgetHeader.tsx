@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useGalleryChrome } from '@/lib/gallery/GalleryChromeContext';
 
 export default function WidgetHeader({
   title,
@@ -20,6 +21,11 @@ export default function WidgetHeader({
   /** Slightly larger type and padding (e.g. Street View). */
   size?: 'default' | 'relaxed';
 }) {
+  const { hideWidgetHeader } = useGalleryChrome();
+  if (hideWidgetHeader) {
+    return null;
+  }
+
   const relaxed = size === 'relaxed';
   const titleStyle =
     variant === 'impressive'
@@ -104,4 +110,3 @@ export default function WidgetHeader({
     </div>
   );
 }
-

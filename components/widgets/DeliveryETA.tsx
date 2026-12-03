@@ -39,6 +39,9 @@ interface DeliveryETAProps extends DemoMapProps {
 
 const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
 
+/** Prior layout 620×280; gallery/embed size +25%. */
+const DELIVERY_MAP_HEIGHT_PX = 350;
+
 export default function DeliveryETA({
   orderId = 'ORD-12345',
   destinationAddress,
@@ -170,9 +173,9 @@ export default function DeliveryETA({
 
   return (
     <div 
-      className="prism-widget w-full md:w-[620px]"
+      className="prism-widget w-full md:w-[775px]"
       {...prismWidgetThemeProps(darkMode)}
-      style={{ 
+      style={{
         fontFamily: fontFamily || 'var(--brand-font)',
         '--brand-primary': accentColor,
       } as React.CSSProperties}
@@ -213,7 +216,7 @@ export default function DeliveryETA({
       </div>
 
       {loading ? (
-        <div className="h-64 flex items-center justify-center">
+        <div className="h-80 flex items-center justify-center">
           <Loader2 className="w-8 h-8 prism-spinner" style={{ color: 'var(--text-muted)' }} />
         </div>
       ) : (
@@ -289,7 +292,7 @@ export default function DeliveryETA({
           </div>
 
           {/* Map */}
-          <div style={{ borderTop: '1px solid var(--border-subtle)', height: '280px' }}>
+          <div style={{ borderTop: '1px solid var(--border-subtle)', height: `${DELIVERY_MAP_HEIGHT_PX}px` }}>
             <MapQuestMap
               apiKey={apiKey}
               center={mapCenter}

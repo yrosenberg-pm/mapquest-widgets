@@ -1685,7 +1685,7 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
 
   return (
     <div
-      className="prism-widget w-full flex flex-col"
+      className="prism-widget custom-route-widget w-full flex flex-col"
       {...prismWidgetThemeProps(isDark)}
       style={{
         width: `${width}px`,

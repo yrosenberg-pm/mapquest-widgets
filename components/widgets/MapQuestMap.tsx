@@ -54,6 +54,7 @@ import {
   Map as MaplibreMap,
   Marker,
   NavigationControl,
+  type ControlPosition,
   type MapMouseEvent,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -306,6 +307,9 @@ interface MapQuestMapProps {
   onRouteLineDrag?: (evt: { phase: 'start' | 'move' | 'end'; lat: number; lng: number }) => void;
   onBoundsChange?: (bounds: { north: number; south: number; east: number; west: number; zoom: number }) => void;
   showZoomControls?: boolean;
+  zoomControlPosition?: ControlPosition;
+  /** When false, map overlay controls are not clipped (e.g. gallery rounded frame). */
+  clipMapChrome?: boolean;
   interactive?: boolean;
   className?: string;
   fitBounds?: {
@@ -314,6 +318,7 @@ interface MapQuestMapProps {
     east: number;
     west: number;
     maxZoom?: number;
+    padding?: number;
     durationMs?: number;
     fitKey?: number;
   };
@@ -563,6 +568,8 @@ export default function MapQuestMap({
   onRouteLineDrag,
   onBoundsChange,
   showZoomControls = true,
+  zoomControlPosition = 'top-right',
+  clipMapChrome = true,
   interactive = true,
   className = '',
   fitBounds,
@@ -805,7 +812,7 @@ export default function MapQuestMap({
       : () => {};
 
     if (showZoomControls) {
-      map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+      map.addControl(new NavigationControl({ showCompass: false }), zoomControlPosition);
     }
 
     mapRef.current = map;
@@ -995,13 +1002,14 @@ export default function MapQuestMap({
     if (fitBounds) return;
     if (transitSegments && transitSegments.length > 0) return;
     if (flyToView) return;
+    if (safePolygons.length > 0) return;
     mapRef.current.jumpTo({ center: [center.lng, center.lat], zoom });
-  }, [center?.lat, center?.lng, zoom, mapReady, fitBounds, transitSegments, flyToView]);
+  }, [center?.lat, center?.lng, zoom, mapReady, fitBounds, transitSegments, flyToView, safePolygons.length]);
 
   useEffect(() => {
     if (!mapRef.current || !mapReady || !fitBounds) return;
     safeFitBounds(mapRef.current, latLngBoundsToMapLibre(fitBounds), {
-      padding: 50,
+      padding: fitBounds.padding ?? 50,
       maxZoom: fitBounds.maxZoom,
       duration: fitBounds.durationMs ?? 1000,
     });
@@ -1396,87 +1404,116 @@ export default function MapQuestMap({
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
     const map = mapRef.current;
-    removeLayersAndSource(map, 'mq-polygons-');
-    polygonClickRef.current = safePolygons;
 
-    const features: GeoJSON.Feature[] = [];
-    let west = Infinity;
-    let south = Infinity;
-    let east = -Infinity;
-    let north = -Infinity;
+    const paintPolygons = () => {
+      removeLayersAndSource(map, 'mq-polygons-');
+      polygonClickRef.current = safePolygons;
 
-    safePolygons.forEach((polygon, idx) => {
-      const ring = polygon.coordinates.map((c) => [c.lng, c.lat] as GeoJSON.Position);
-      if (ring.length < 3) return;
-      if (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1]) {
-        ring.push(ring[0]);
-      }
-      for (const [lng, lat] of ring) {
-        west = Math.min(west, lng);
-        south = Math.min(south, lat);
-        east = Math.max(east, lng);
-        north = Math.max(north, lat);
-      }
-      features.push({
-        type: 'Feature',
-        properties: {
-          idx,
-          fill: polygon.color || accentColor,
-          fillOpacity: polygon.fillOpacity ?? 0.2,
-          stroke: polygon.color || accentColor,
-          strokeWidth: polygon.strokeWidth ?? 2,
-        },
-        geometry: { type: 'Polygon', coordinates: [ring] },
+      const features: GeoJSON.Feature[] = [];
+      let west = Infinity;
+      let south = Infinity;
+      let east = -Infinity;
+      let north = -Infinity;
+
+      safePolygons.forEach((polygon, idx) => {
+        const ring = polygon.coordinates.map((c) => [c.lng, c.lat] as GeoJSON.Position);
+        if (ring.length < 3) return;
+        if (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1]) {
+          ring.push(ring[0]);
+        }
+        for (const [lng, lat] of ring) {
+          west = Math.min(west, lng);
+          south = Math.min(south, lat);
+          east = Math.max(east, lng);
+          north = Math.max(north, lat);
+        }
+        features.push({
+          type: 'Feature',
+          properties: {
+            idx,
+            fill: polygon.color || accentColor,
+            fillOpacity: polygon.fillOpacity ?? 0.2,
+            stroke: polygon.color || accentColor,
+            strokeWidth: polygon.strokeWidth ?? 2,
+          },
+          geometry: { type: 'Polygon', coordinates: [ring] },
+        });
       });
-    });
 
-    if (!features.length) {
-      polygonAutoFitKeyRef.current = '';
+      if (!features.length) {
+        polygonAutoFitKeyRef.current = '';
+        return;
+      }
+
+      if (!setGeoJsonSource(map, 'mq-polygons-src', { type: 'FeatureCollection', features })) {
+        return;
+      }
+
+      if (!map.getLayer('mq-polygons-fill')) {
+        try {
+          map.addLayer({
+            id: 'mq-polygons-fill',
+            type: 'fill',
+            source: 'mq-polygons-src',
+            paint: {
+              'fill-color': ['get', 'fill'],
+              'fill-opacity': ['get', 'fillOpacity'],
+            },
+          });
+          map.addLayer({
+            id: 'mq-polygons-line',
+            type: 'line',
+            source: 'mq-polygons-src',
+            paint: {
+              'line-color': ['get', 'stroke'],
+              'line-width': ['get', 'strokeWidth'],
+              'line-opacity': 0.85,
+            },
+          });
+          map.on('click', 'mq-polygons-fill', (e) => {
+            const idx = e.features?.[0]?.properties?.idx;
+            const poly = polygonClickRef.current[idx as number];
+            if (poly?.onClick) poly.onClick(e.lngLat.lat, e.lngLat.lng);
+          });
+        } catch (err) {
+          console.warn('[MapQuestMap] Failed to add polygon layers', err);
+          return;
+        }
+      }
+
+      try {
+        moveLayerToTop(map, 'mq-polygons-fill');
+        moveLayerToTop(map, 'mq-polygons-line');
+      } catch {
+        /* ignore */
+      }
+
+      if (!fitBounds && !skipPolygonFitBounds) {
+        const key = `${safePolygons.length}|${south.toFixed(6)},${west.toFixed(6)},${north.toFixed(6)},${east.toFixed(6)}`;
+        if (key !== polygonAutoFitKeyRef.current) {
+          polygonAutoFitKeyRef.current = key;
+          safeFitBounds(
+            map,
+            [
+              [west, south],
+              [east, north],
+            ],
+            { padding: 40 },
+          );
+        }
+      }
+    };
+
+    if (map.isStyleLoaded()) {
+      paintPolygons();
       return;
     }
 
-    setGeoJsonSource(map, 'mq-polygons-src', { type: 'FeatureCollection', features });
-    if (!map.getLayer('mq-polygons-fill')) {
-      map.addLayer({
-        id: 'mq-polygons-fill',
-        type: 'fill',
-        source: 'mq-polygons-src',
-        paint: {
-          'fill-color': ['get', 'fill'],
-          'fill-opacity': ['get', 'fillOpacity'],
-        },
-      });
-      map.addLayer({
-        id: 'mq-polygons-line',
-        type: 'line',
-        source: 'mq-polygons-src',
-        paint: {
-          'line-color': ['get', 'stroke'],
-          'line-width': ['get', 'strokeWidth'],
-          'line-opacity': 0.8,
-        },
-      });
-      map.on('click', 'mq-polygons-fill', (e) => {
-        const idx = e.features?.[0]?.properties?.idx;
-        const poly = polygonClickRef.current[idx as number];
-        if (poly?.onClick) poly.onClick(e.lngLat.lat, e.lngLat.lng);
-      });
-    }
-
-    if (!fitBounds && !skipPolygonFitBounds) {
-      const key = `${safePolygons.length}|${south.toFixed(6)},${west.toFixed(6)},${north.toFixed(6)},${east.toFixed(6)}`;
-      if (key !== polygonAutoFitKeyRef.current) {
-        polygonAutoFitKeyRef.current = key;
-        safeFitBounds(
-          map,
-          [
-            [west, south],
-            [east, north],
-          ],
-          { padding: 30 },
-        );
-      }
-    }
+    const onStyle = () => paintPolygons();
+    map.once('style.load', onStyle);
+    return () => {
+      map.off('style.load', onStyle);
+    };
   }, [safePolygons, accentColor, mapReady, basemapEpoch, skipPolygonFitBounds, fitBounds]);
 
   useEffect(() => {
@@ -2039,7 +2076,12 @@ export default function MapQuestMap({
     onRouteRevealComplete,
   ]);
 
-  const containerClass = [className, tilesRaggedReveal ? 'mq-tiles-ragged-reveal' : '']
+  const containerClass = [
+    'mapquest-map',
+    className,
+    tilesRaggedReveal ? 'mq-tiles-ragged-reveal' : '',
+    clipMapChrome ? '' : 'mapquest-map--chrome-visible',
+  ]
     .filter(Boolean)
     .join(' ');
 
@@ -2051,7 +2093,7 @@ export default function MapQuestMap({
         width: '100%',
         height,
         borderRadius: 'inherit',
-        overflow: 'hidden',
+        overflow: clipMapChrome ? 'hidden' : 'visible',
         background: darkMode ? '#1a1a2e' : '#e8eaed',
       }}
     />

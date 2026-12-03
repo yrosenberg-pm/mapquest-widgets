@@ -415,7 +415,7 @@ export default function TruckRoutingMockAssembly({ runKey }: Props) {
 
                   <Assemble id="cta-button" stepIndex={stepIndex}>
                     <div
-                      className="p-4 flex-shrink-0"
+                      className="mt-auto px-4 pt-3 pb-5 flex-shrink-0"
                       style={{
                         borderTop: `1px solid ${BORDER}`,
                         background: 'var(--bg-panel)',

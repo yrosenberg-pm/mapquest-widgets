@@ -483,9 +483,9 @@ export default function HereClusterRouteDemo({
               onClick={() => setDevicePreview(id)}
               className="flex-1 min-w-[6.5rem] flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-medium transition-colors hover:opacity-80"
               style={{
-                background: active ? accentColor : 'var(--bg-panel)',
-                color: active ? 'white' : 'var(--text-muted)',
-                border: `2px solid ${active ? accentColor : 'var(--border-subtle)'}`,
+                background: 'var(--bg-panel)',
+                color: active ? accentColor : 'var(--text-muted)',
+                border: `1.5px solid ${active ? accentColor : 'var(--border-subtle)'}`,
               }}
             >
               <Icon className="w-4 h-4 flex-shrink-0" />

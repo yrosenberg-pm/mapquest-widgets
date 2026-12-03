@@ -11,6 +11,7 @@ import AddressAutocomplete from '../AddressAutocomplete';
 import WidgetHeader from './WidgetHeader';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
+import { useGalleryChrome } from '@/lib/gallery/GalleryChromeContext';
 
 interface RouteStep {
   narrative: string;
@@ -63,6 +64,8 @@ interface DirectionsEmbedProps extends DemoMapProps {
   fontFamily?: string;
   borderRadius?: string;
   onRouteCalculated?: (route: RouteInfo) => void;
+  galleryAutoLoadDemo?: boolean;
+  galleryDemoResetKey?: number;
 }
 
 const apiKey = process.env.NEXT_PUBLIC_MAPQUEST_API_KEY || '';
@@ -270,7 +273,10 @@ export default function DirectionsEmbed({
   onRouteCalculated,
   defaultMapCenter,
   defaultMapZoom,
+  galleryAutoLoadDemo = false,
+  galleryDemoResetKey = 0,
 }: DirectionsEmbedProps) {
+  const { hideWidgetHeader } = useGalleryChrome();
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
   const [fromCoords, setFromCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -887,9 +893,16 @@ export default function DirectionsEmbed({
     }
   }, [route, transitSummary]);
 
+  useEffect(() => {
+    if (!galleryAutoLoadDemo) return;
+    if (!defaultFrom.trim() || !defaultTo.trim()) return;
+    hasCalculatedRef.current = false;
+    void calculateRoute();
+  }, [galleryAutoLoadDemo, galleryDemoResetKey, defaultFrom, defaultTo]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
-    <div 
-      className="prism-widget w-full md:w-[990px]"
+    <div
+      className="prism-widget directions-embed-widget relative w-full md:w-[990px]"
       {...prismWidgetThemeProps(darkMode)}
       style={{ 
         fontFamily: fontFamily || 'var(--brand-font)',
@@ -903,6 +916,111 @@ export default function DirectionsEmbed({
         layout="inline"
         icon={<Navigation className="w-4 h-4" />}
       />
+
+      {/* Favorites — pinned to top-right of the widget card */}
+      <div
+        className="absolute top-3 right-3 z-[1001] w-[min(calc(100%-24px),288px)] pointer-events-auto"
+        aria-label="Favorite places"
+      >
+        <div
+          className="rounded-2xl shadow-xl overflow-hidden"
+          style={{
+            background: 'var(--bg-widget)',
+            border: '1px solid var(--border-subtle)',
+            backdropFilter: 'blur(12px)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setFavoritesPanelOpen((o) => !o)}
+            className="w-full flex items-center gap-2 px-3 py-2.5 text-left transition-colors hover:brightness-[1.02]"
+            style={{
+              background: 'var(--bg-panel)',
+              borderBottom: favoritesPanelOpen ? '1px solid var(--border-subtle)' : 'none',
+            }}
+            aria-expanded={favoritesPanelOpen}
+            aria-controls="directions-favorites-panel"
+            id="directions-favorites-trigger"
+          >
+            <Star className="w-4 h-4 shrink-0" style={{ color: accentColor }} aria-hidden />
+            <span className="text-xs font-semibold flex-1 min-w-0 truncate" style={{ color: 'var(--text-main)' }}>
+              Favorites
+            </span>
+            {favoritePlaces.length > 0 ? (
+              <span
+                className="text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-md shrink-0"
+                style={{ background: `${accentColor}22`, color: accentColor }}
+              >
+                {favoritePlaces.length}
+              </span>
+            ) : null}
+            {favoritesPanelOpen ? (
+              <ChevronUp className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />
+            ) : (
+              <ChevronDown className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />
+            )}
+          </button>
+          {favoritesPanelOpen ? (
+            <div id="directions-favorites-panel" className="p-3" role="region" aria-labelledby="directions-favorites-trigger">
+              <p className="text-[10px] mb-2 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                Saved on this device. Tap the <strong className="font-semibold">star</strong> next to a field to save; click again to remove.
+              </p>
+              {favoritePlaces.length === 0 ? (
+                <p className="text-[11px] italic" style={{ color: 'var(--text-muted)' }}>
+                  No favorites yet — pick a place from suggestions, then fill the star.
+                </p>
+              ) : (
+                <ul className="space-y-1.5 max-h-[220px] overflow-y-auto prism-scrollbar pr-0.5" aria-label="Favorite places">
+                  {favoritePlaces.map((f) => (
+                    <li
+                      key={f.id}
+                      className="flex items-center gap-1 rounded-lg px-1.5 py-1"
+                      style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}
+                    >
+                      <span
+                        className="flex-1 min-w-0 text-[11px] leading-snug truncate"
+                        title={f.label}
+                        style={{ color: 'var(--text-main)' }}
+                      >
+                        {f.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => applyFavoriteFrom(f)}
+                        className="px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 hover:brightness-110"
+                        style={{ background: '#16A34A22', color: '#16A34A' }}
+                        title="Use as start (A)"
+                      >
+                        From
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyFavoriteTo(f)}
+                        className="px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 hover:brightness-110"
+                        style={{ background: '#DC262622', color: '#DC2626' }}
+                        title="Use as destination (B)"
+                      >
+                        To
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeFavoritePlace(f.id)}
+                        className="p-1 rounded-md shrink-0 hover:opacity-80"
+                        style={{ color: 'var(--text-muted)' }}
+                        title="Remove favorite"
+                        aria-label={`Remove ${f.label}`}
+                      >
+                        <Trash2 className="w-3 h-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
       <div className="flex flex-col md:flex-row md:h-[770px]">
         {/* Map */}
         <div className="relative h-[330px] md:h-auto md:flex-1 md:order-2">
@@ -914,6 +1032,8 @@ export default function DirectionsEmbed({
             mapType={mapType}
             accentColor={accentColor}
             height="100%"
+            zoomControlPosition="bottom-right"
+            clipMapChrome={!hideWidgetHeader}
             markers={markers}
             showRoute={!isTransit && !isPedestrian && !!route}
             routeStart={
@@ -928,110 +1048,6 @@ export default function DirectionsEmbed({
             polylines={routePolylines}
             fitBounds={directionsMapFitBounds}
           />
-
-          {/* Favorites — floating collapsible, top-right of map (same storage as Route Weather) */}
-          <div
-            className="absolute top-3 right-3 z-[1001] w-[min(calc(100%-24px),288px)]"
-            style={{ pointerEvents: 'auto' }}
-          >
-            <div
-              className="rounded-2xl shadow-xl overflow-hidden"
-              style={{
-                background: 'var(--bg-widget)',
-                border: '1px solid var(--border-subtle)',
-                backdropFilter: 'blur(12px)',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setFavoritesPanelOpen((o) => !o)}
-                className="w-full flex items-center gap-2 px-3 py-2.5 text-left transition-colors hover:brightness-[1.02]"
-                style={{
-                  background: 'var(--bg-panel)',
-                  borderBottom: favoritesPanelOpen ? '1px solid var(--border-subtle)' : 'none',
-                }}
-                aria-expanded={favoritesPanelOpen}
-                aria-controls="directions-favorites-panel"
-                id="directions-favorites-trigger"
-              >
-                <Star className="w-4 h-4 shrink-0" style={{ color: accentColor }} aria-hidden />
-                <span className="text-xs font-semibold flex-1 min-w-0 truncate" style={{ color: 'var(--text-main)' }}>
-                  Favorites
-                </span>
-                {favoritePlaces.length > 0 ? (
-                  <span
-                    className="text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-md shrink-0"
-                    style={{ background: `${accentColor}22`, color: accentColor }}
-                  >
-                    {favoritePlaces.length}
-                  </span>
-                ) : null}
-                {favoritesPanelOpen ? (
-                  <ChevronUp className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />
-                ) : (
-                  <ChevronDown className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />
-                )}
-              </button>
-              {favoritesPanelOpen ? (
-                <div id="directions-favorites-panel" className="p-3" role="region" aria-labelledby="directions-favorites-trigger">
-                  <p className="text-[10px] mb-2 leading-snug" style={{ color: 'var(--text-muted)' }}>
-                    Saved on this device. Tap the <strong className="font-semibold">star</strong> next to a field to save; click again to remove.
-                  </p>
-                  {favoritePlaces.length === 0 ? (
-                    <p className="text-[11px] italic" style={{ color: 'var(--text-muted)' }}>
-                      No favorites yet — pick a place from suggestions, then fill the star.
-                    </p>
-                  ) : (
-                    <ul className="space-y-1.5 max-h-[220px] overflow-y-auto prism-scrollbar pr-0.5" aria-label="Favorite places">
-                      {favoritePlaces.map((f) => (
-                        <li
-                          key={f.id}
-                          className="flex items-center gap-1 rounded-lg px-1.5 py-1"
-                          style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}
-                        >
-                          <span
-                            className="flex-1 min-w-0 text-[11px] leading-snug truncate"
-                            title={f.label}
-                            style={{ color: 'var(--text-main)' }}
-                          >
-                            {f.label}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => applyFavoriteFrom(f)}
-                            className="px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 hover:brightness-110"
-                            style={{ background: '#16A34A22', color: '#16A34A' }}
-                            title="Use as start (A)"
-                          >
-                            From
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => applyFavoriteTo(f)}
-                            className="px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 hover:brightness-110"
-                            style={{ background: '#DC262622', color: '#DC2626' }}
-                            title="Use as destination (B)"
-                          >
-                            To
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removeFavoritePlace(f.id)}
-                            className="p-1 rounded-md shrink-0 hover:opacity-80"
-                            style={{ color: 'var(--text-muted)' }}
-                            title="Remove favorite"
-                            aria-label={`Remove ${f.label}`}
-                          >
-                            <Trash2 className="w-3 h-3.5" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              ) : null}
-            </div>
-          </div>
         </div>
         {/* Sidebar */}
         <div 

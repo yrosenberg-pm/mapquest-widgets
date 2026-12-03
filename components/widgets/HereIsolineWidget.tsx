@@ -1,7 +1,7 @@
 // components/widgets/HereIsolineWidget.tsx
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Clock, Car, Bike, PersonStanding, Loader2, MapPin, AlertCircle } from 'lucide-react';
 import { geocode } from '@/lib/mapquest';
 import { decodeHereFlexiblePolyline } from '@/lib/hereFlexiblePolyline';
@@ -107,7 +107,7 @@ export default function HereIsolineWidget({
     return ISOLINE_COLORS[60];
   };
 
-  const calculateIsoline = async () => {
+  const calculateIsoline = useCallback(async () => {
     if (!address && !location) {
       setError('Please enter an address');
       return;
@@ -213,7 +213,16 @@ export default function HereIsolineWidget({
     } finally {
       setLoading(false);
     }
-  };
+  }, [address, location, timeMinutes, transportMode, onIsolineCalculated]);
+
+  const autoCalcKeyRef = useRef('');
+  useEffect(() => {
+    if (!location) return;
+    const key = `${location.lat}|${location.lng}|${timeMinutes}|${transportMode}`;
+    if (autoCalcKeyRef.current === key) return;
+    autoCalcKeyRef.current = key;
+    void calculateIsoline();
+  }, [location, timeMinutes, transportMode, calculateIsoline]);
 
   const handleTimeChange = (value: string) => {
     const num = parseInt(value, 10);
@@ -233,12 +242,17 @@ export default function HereIsolineWidget({
     ? [{ lat: location.lat, lng: location.lng, label: 'Start', color: accentColor }]
     : [];
 
-  // Pass isoline polygon coordinates to the map
-  const mapPolygons = location && isoline ? [{
-    coordinates: isoline.coordinates,
-    color: isoline.color,
-    fillOpacity: 0.25,
-  }] : [];
+  const mapPolygons = useMemo(() => {
+    if (!location || !isoline) return [];
+    return [
+      {
+        coordinates: isoline.coordinates,
+        color: isoline.color,
+        fillOpacity: 0.32,
+        strokeWidth: 2.5,
+      },
+    ];
+  }, [location, isoline]);
 
   return (
     <div 
