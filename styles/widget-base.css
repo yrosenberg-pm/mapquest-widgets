@@ -22,18 +22,6 @@
   background: transparent;
 }
 
-/* Gallery preview — outer .gallery-widget-frame owns elevation (see app/page.tsx). */
-[data-mq-gallery] .gallery-widget-frame .prism-widget {
-  box-shadow: none;
-  border: none;
-  background: var(--bg-widget);
-}
-
-[data-mq-gallery] .gallery-widget-frame .prism-widget[data-theme='dark'],
-[data-mq-gallery] .gallery-widget-frame .prism-widget[data-theme='light'] {
-  box-shadow: none;
-}
-
 .prism-widget * {
   box-sizing: border-box;
 }
@@ -95,13 +83,6 @@
 .dark-theme .prism-widget {
   border-color: var(--border-default);
   box-shadow: var(--elevation-medium);
-}
-
-[data-mq-gallery] .gallery-widget-frame .prism-widget,
-[data-mq-gallery] [data-theme='dark'] .gallery-widget-frame .prism-widget,
-[data-mq-gallery] [data-theme='light'] .gallery-widget-frame .prism-widget {
-  box-shadow: none;
-  border: none;
 }
 
 [data-theme='dark'] .prism-header,

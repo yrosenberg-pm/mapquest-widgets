@@ -1151,7 +1151,7 @@ function HomeContent() {
 
   return (
     <GalleryMapBasemapProvider value={galleryMapBasemap}>
-    <GalleryChromeProvider hideWidgetHeader>
+    <GalleryChromeProvider hideWidgetHeader hideMapAttribution>
     <div className={`h-screen min-h-screen flex overflow-hidden ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>
       {/* Mobile overlay */}
       {sidebarMobileOpen && (

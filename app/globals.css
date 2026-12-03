@@ -31,16 +31,23 @@ body {
   display: none !important;
 }
 
-/* Single gallery elevation + frame chrome (inner .prism-widget flattened in widget-base.css). */
+/*
+ * Shadow lives on the frame (overflow: visible). A hidden-overflow wrapper would
+ * clip .prism-widget box-shadow — inner card stays flat; maps clip via .prism-widget.
+ */
 [data-mq-gallery] .gallery-widget-frame {
-  overflow: hidden;
+  overflow: visible;
   isolation: isolate;
-  background: var(--bg-widget);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--elevation-high);
+  background: transparent;
+  border: none;
+  box-shadow: var(--elevation-medium);
   display: inline-block;
   vertical-align: top;
   max-width: 100%;
+}
+
+[data-mq-gallery] .gallery-widget-frame .prism-widget {
+  box-shadow: none;
 }
 
 /* Title, frame, and dimension share one column width */

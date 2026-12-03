@@ -44,6 +44,7 @@ import {
   clusterPinMarkerLayout,
 } from '@/lib/clusterMapMarkers';
 import { useGalleryMapBasemap } from '@/lib/gallery/mapBasemapContext';
+import { useGalleryChrome } from '@/lib/gallery/GalleryChromeContext';
 import {
   buildOfficialTrafficSegmentsFromMapQuestRoute,
   buildRouteTrafficRibbonFromMapQuestFlow,
@@ -592,6 +593,8 @@ export default function MapQuestMap({
   lockBasemap,
   hideMapAttribution = false,
 }: MapQuestMapProps) {
+  const { hideMapAttribution: galleryHideAttribution } = useGalleryChrome();
+  const attributionHidden = hideMapAttribution || galleryHideAttribution;
   const galleryMapType = useGalleryMapBasemap();
   const mapType = mapTypeProp ?? galleryMapType;
   const mapApiKey = resolveMapWidgetApiKey(apiKey);
@@ -819,7 +822,7 @@ export default function MapQuestMap({
 
     const handleReady = () => {
       if (!isMounted) return;
-      layoutMapQuestAttribution(map, darkMode, { visible: !hideMapAttribution });
+      layoutMapQuestAttribution(map, darkMode, { visible: !attributionHidden });
       setMapReady(true);
       if (!mapReadyNotifiedRef.current) {
         mapReadyNotifiedRef.current = true;
@@ -955,7 +958,7 @@ export default function MapQuestMap({
     if (tileType === basemapTypeRef.current) {
       if (darkMode) container.classList.add('dark-map');
       else container.classList.remove('dark-map');
-      layoutMapQuestAttribution(map, darkMode, { visible: !hideMapAttribution });
+      layoutMapQuestAttribution(map, darkMode, { visible: !attributionHidden });
       return;
     }
     basemapTypeRef.current = tileType;
@@ -965,7 +968,7 @@ export default function MapQuestMap({
     const styleReplaced = applyMapQuestBasemapChange(map, mapApiKey, tileType, vectorBasemap);
     const afterBasemap = () => {
       map.resize();
-      layoutMapQuestAttribution(map, darkMode, { visible: !hideMapAttribution });
+      layoutMapQuestAttribution(map, darkMode, { visible: !attributionHidden });
     };
     if (styleReplaced) {
       map.once('style.load', () => {
@@ -982,12 +985,12 @@ export default function MapQuestMap({
         }
       }, 100);
     }
-  }, [darkMode, mapReady, mapType, lockBasemap, mapApiKey, hideMapAttribution, vectorBasemap]);
+  }, [darkMode, mapReady, mapType, lockBasemap, mapApiKey, attributionHidden, vectorBasemap]);
 
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
-    layoutMapQuestAttribution(mapRef.current, darkMode, { visible: !hideMapAttribution });
-  }, [mapReady, darkMode, mapType, hideMapAttribution]);
+    layoutMapQuestAttribution(mapRef.current, darkMode, { visible: !attributionHidden });
+  }, [mapReady, darkMode, mapType, attributionHidden]);
 
   useEffect(() => {
     if (!mapRef.current || !mapReady || !flyToView) return;
