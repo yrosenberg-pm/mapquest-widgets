@@ -4,7 +4,7 @@ export const DEMO_REGION_BOUNDS: Record<
   { south: number; north: number; west: number; east: number }
 > = {
   seattle: { south: 47.4, north: 47.85, west: -122.5, east: -122.15 },
-  'los-angeles': { south: 33.7, north: 34.25, west: -118.65, east: -118.05 },
+  'los-angeles': { south: 33.7, north: 34.35, west: -118.85, east: -117.9 },
   'new-york': { south: 40.55, north: 40.92, west: -74.05, east: -73.75 },
   london: { south: 51.35, north: 51.6, west: -0.45, east: 0.15 },
   paris: { south: 48.75, north: 48.95, west: 2.15, east: 2.55 },

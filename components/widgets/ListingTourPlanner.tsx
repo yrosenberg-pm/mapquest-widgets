@@ -200,6 +200,26 @@ interface ListingTourPlannerProps extends DemoMapProps {
   height?: number;
   galleryAutoLoadDemo?: boolean;
   galleryDemoResetKey?: number;
+  /** Demo listing seeds are LA-only; auto-load skips other gallery regions. */
+  demoRegionId?: string;
+}
+
+const LISTING_TOUR_DEMO_REGION_ID = 'los-angeles';
+
+/** Lock demo addresses to verified seed coords so geocode cannot drift pins offshore. */
+const DEMO_COORD_BY_ADDRESS = new Map(
+  LISTING_TOUR_DEMO_DAY_SEEDS.flatMap((d) => d.stops).map((s) => [s.address.trim().toLowerCase(), s]),
+);
+
+function coordsLookSwapped(lat: number, lng: number): boolean {
+  return Math.abs(lat) > 70 && Math.abs(lng) <= 55;
+}
+
+function isUsableTourCoord(lat: number, lng: number, regionId: string): boolean {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (coordsLookSwapped(lat, lng)) return false;
+  if (regionId === LISTING_TOUR_DEMO_REGION_ID && lng > -110) return false;
+  return isStopInDemoRegion(lat, lng, regionId);
 }
 
 const LISTING_TOUR_MAP_MARKER_SIZE: [number, number] = [32, 32];
@@ -388,6 +408,7 @@ export default function ListingTourPlanner({
   height = 920,
   galleryAutoLoadDemo = false,
   galleryDemoResetKey = 0,
+  demoRegionId = LISTING_TOUR_DEMO_REGION_ID,
 }: ListingTourPlannerProps) {
   const [days, setDays] = useState<TourDay[]>(() => defaultTourDays());
   const [activeDayIndex, setActiveDayIndex] = useState(0);
@@ -904,9 +925,10 @@ export default function ListingTourPlanner({
 
   useEffect(() => {
     if (!galleryAutoLoadDemo) return;
+    if (demoRegionId !== LISTING_TOUR_DEMO_REGION_ID) return;
     galleryDemoRecalcScheduledRef.current = true;
     addDemoTourStops();
-  }, [galleryAutoLoadDemo, galleryDemoResetKey, addDemoTourStops]);
+  }, [galleryAutoLoadDemo, galleryDemoResetKey, addDemoTourStops, demoRegionId]);
 
   const parseTimeToMinutes = (t: string): number | null => {
     const parts = t.split(':').map(Number);
@@ -1042,6 +1064,13 @@ export default function ListingTourPlanner({
 
   const updateStopAddr = useCallback(
     (id: string, address: string, lat?: number, lng?: number) => {
+      const seed = DEMO_COORD_BY_ADDRESS.get(address.trim().toLowerCase());
+      const resolvedLat = seed?.lat ?? lat;
+      const resolvedLng = seed?.lng ?? lng;
+      const geocoded =
+        resolvedLat !== undefined &&
+        resolvedLng !== undefined &&
+        isUsableTourCoord(resolvedLat, resolvedLng, demoRegionId);
       patchDay(activeDayId, (d) => ({
         ...d,
         stops: d.stops.map((s) =>
@@ -1049,16 +1078,16 @@ export default function ListingTourPlanner({
             ? {
                 ...s,
                 address,
-                geocoded: lat !== undefined && lng !== undefined,
-                lat,
-                lng,
+                geocoded,
+                lat: geocoded ? resolvedLat : undefined,
+                lng: geocoded ? resolvedLng : undefined,
               }
             : s
         ),
       }));
       markDayRouteStale(activeDayId);
     },
-    [activeDayId, markDayRouteStale, patchDay]
+    [activeDayId, demoRegionId, markDayRouteStale, patchDay]
   );
 
   const updateStopDetail = useCallback(
@@ -1095,14 +1124,18 @@ export default function ListingTourPlanner({
   };
 
   const geocodeStops = async (stopsToGeocode: Stop[]): Promise<Stop[]> => {
-    const boundsRegion = 'los-angeles';
+    const boundsRegion = demoRegionId || LISTING_TOUR_DEMO_REGION_ID;
     return Promise.all(
       stopsToGeocode.map(async (stop) => {
+        const seed = DEMO_COORD_BY_ADDRESS.get(stop.address.trim().toLowerCase());
+        if (seed && isUsableTourCoord(seed.lat, seed.lng, boundsRegion)) {
+          return { ...stop, lat: seed.lat, lng: seed.lng, geocoded: true };
+        }
         if (
           stop.geocoded &&
           stop.lat != null &&
           stop.lng != null &&
-          isStopInDemoRegion(stop.lat, stop.lng, boundsRegion)
+          isUsableTourCoord(stop.lat, stop.lng, boundsRegion)
         ) {
           return stop;
         }
@@ -1112,16 +1145,16 @@ export default function ListingTourPlanner({
           const lat = result?.lat;
           const lng = result?.lng;
           if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-            return stop;
+            return { ...stop, lat: undefined, lng: undefined, geocoded: false };
           }
-          if (!isStopInDemoRegion(lat, lng, boundsRegion)) {
-            return stop;
+          if (!isUsableTourCoord(lat, lng, boundsRegion)) {
+            return { ...stop, lat: undefined, lng: undefined, geocoded: false };
           }
           return { ...stop, lat, lng, geocoded: true };
         } catch {
           /* noop */
         }
-        return stop;
+        return { ...stop, lat: undefined, lng: undefined, geocoded: false };
       })
     );
   };
@@ -1597,11 +1630,25 @@ export default function ListingTourPlanner({
     setDayPickerOpen(false);
   }, []);
 
-  const validStops = stops.filter((s) => s.lat && s.lng);
+  const validStops = stops.filter(
+    (s) =>
+      s.lat != null &&
+      s.lng != null &&
+      Number.isFinite(s.lat) &&
+      Number.isFinite(s.lng) &&
+      isUsableTourCoord(s.lat, s.lng, demoRegionId),
+  );
   /** Overview tab: show every geocoded stop across all days. Other tabs: active day only. */
   const overviewMapMode = sidebarView === 'overview' && days.length >= 2;
   const mapGeoStops = overviewMapMode
-    ? days.flatMap((d) => d.stops).filter((s) => s.lat != null && s.lng != null)
+    ? days
+        .flatMap((d) => d.stops)
+        .filter(
+          (s) =>
+            s.lat != null &&
+            s.lng != null &&
+            isUsableTourCoord(s.lat, s.lng, demoRegionId),
+        )
     : validStops;
 
   const overviewDayPinColors = useMemo(
@@ -1665,7 +1712,12 @@ export default function ListingTourPlanner({
     if (overviewMapMode) {
       return days.flatMap((day, dayIdx) => {
         const pinColor = overviewDayPinColors[dayIdx] ?? accentColor;
-        const geoOnDay = day.stops.filter((s) => s.lat != null && s.lng != null);
+        const geoOnDay = day.stops.filter(
+          (s) =>
+            s.lat != null &&
+            s.lng != null &&
+            isUsableTourCoord(s.lat, s.lng, demoRegionId),
+        );
         return geoOnDay.map((stop, si) => {
           const seq = String(si + 1);
           const pinDayHighlight = overviewHoveredDayId === day.id;
@@ -1734,12 +1786,36 @@ export default function ListingTourPlanner({
     activeDayId,
   ]);
 
-  const routeWaypoints = validStops.length > 2 ? validStops.slice(1, -1).map((s) => ({ lat: s.lat!, lng: s.lng! })) : undefined;
+  const routeWaypoints =
+    validStops.length > 2 ? validStops.slice(1, -1).map((s) => ({ lat: s.lat!, lng: s.lng! })) : undefined;
 
   const routePolyline = useMemo(() => {
     if (overviewMapMode || !routeResult?.shapePoints?.length) return undefined;
     return routeResult.shapePoints.length >= 2 ? routeResult.shapePoints : undefined;
   }, [overviewMapMode, routeResult?.shapePoints]);
+
+  const usePolylineRoute = !!(routePolyline && routePolyline.length >= 2);
+
+  const mapRouteStart = useMemo(
+    () =>
+      !overviewMapMode && !usePolylineRoute && routeResult && validStops.length >= 2
+        ? { lat: validStops[0].lat!, lng: validStops[0].lng! }
+        : undefined,
+    [overviewMapMode, usePolylineRoute, routeResult, validStops],
+  );
+
+  const mapRouteEnd = useMemo(
+    () =>
+      !overviewMapMode && !usePolylineRoute && routeResult && validStops.length >= 2
+        ? { lat: validStops[validStops.length - 1].lat!, lng: validStops[validStops.length - 1].lng! }
+        : undefined,
+    [overviewMapMode, usePolylineRoute, routeResult, validStops],
+  );
+
+  const mapWaypoints = useMemo(
+    () => (!overviewMapMode && !usePolylineRoute && routeResult ? routeWaypoints : undefined),
+    [overviewMapMode, usePolylineRoute, routeResult, routeWaypoints],
+  );
 
   function trafficBadge(tc?: 'light' | 'moderate' | 'heavy') {
     if (!tc) return null;
@@ -1984,27 +2060,12 @@ export default function ListingTourPlanner({
             height="100%"
             markers={markers}
             showRoute={!overviewMapMode && !!routeResult && validStops.length >= 2}
-            routeStart={
-              !overviewMapMode &&
-              routeResult &&
-              validStops.length >= 2
-                ? { lat: validStops[0].lat!, lng: validStops[0].lng! }
-                : undefined
-            }
-            routeEnd={
-              !overviewMapMode &&
-              routeResult &&
-              validStops.length >= 2
-                ? {
-                    lat: validStops[validStops.length - 1].lat!,
-                    lng: validStops[validStops.length - 1].lng!,
-                  }
-                : undefined
-            }
-            waypoints={!overviewMapMode && routeResult && !routePolyline ? routeWaypoints ?? [] : []}
+            routeStart={mapRouteStart}
+            routeEnd={mapRouteEnd}
+            waypoints={mapWaypoints}
             routePolyline={routePolyline}
             routeLegIndexes={routeResult?.legIndexes}
-            routeSegments={routeResult?.trafficSegments}
+            trafficRibbon={false}
             stops={
               overviewMapMode
                 ? []
