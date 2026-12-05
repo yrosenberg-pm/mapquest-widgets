@@ -17,10 +17,10 @@
     "lucide-react": "^0.559.0",
     "mapillary-js": "^4.1.2",
     "maplibre-gl": "^6.10.0",
-    "next": "16.0.8",
+    "next": "16.4.6",
     "openai": "^6.25.0",
-    "react": "19.2.1",
-    "react-dom": "19.2.1"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -28,7 +28,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.0.8",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
