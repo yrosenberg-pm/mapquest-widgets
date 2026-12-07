@@ -4,7 +4,18 @@ import {
   MAP_STYLE_BUILDING_3D_MIN_ZOOM,
   type MapStyleConfigEntry,
 } from '@/lib/mapStyles/config';
-import { applyLight3dBuildings, isLight3dStyleId } from '@/lib/mapStyles/light3dBuildings';
+import {
+  cancelLight3dRetry,
+  ensureLight3dBuildings,
+  hasLight3dRuntimeStack,
+  isLight3dStyleId,
+  teardownLight3dBuildings,
+} from '@/lib/mapStyles/light3dBuildings';
+import { clearLight3dTimeOfDay, onDynamic3dStyleActive } from '@/lib/mapStyles/timeOfDay';
+import { applyDarkBasemapSky, applyLightBasemapSky } from '@/lib/mapStyles/basemapSky';
+import { applyOutdoorsEnhancements, isOutdoorsStyleId } from '@/lib/mapStyles/outdoorsEnhance';
+import { applyMapStylePoiLabels } from '@/lib/mapStyles/poiLabels';
+import { syncRoadLabelsForPitch } from '@/lib/mapStyles/pitchedRoadLabels';
 
 function isBuildingExtrusionLayer(layer: LayerSpecification): boolean {
   if (layer.type !== 'fill-extrusion') return false;
@@ -96,12 +107,42 @@ export function enhanceBuildingExtrusionVisibility(map: Map) {
 }
 
 /** After hosted/file styles load: Light 3D layers or generic early extrusion boost. */
-export function applyMapStyleBuildingPass(map: Map, entry: MapStyleConfigEntry) {
+export function applyMapStyleBuildingPass(
+  map: Map,
+  entry: MapStyleConfigEntry,
+  poiLabelsVisible = true,
+) {
+  if (!isLight3dStyleId(entry.id)) {
+    if (hasLight3dRuntimeStack(map)) {
+      teardownLight3dBuildings(map);
+    }
+    cancelLight3dRetry(map);
+    clearLight3dTimeOfDay(map);
+  }
   if (isLight3dStyleId(entry.id)) {
-    applyLight3dBuildings(map);
+    onDynamic3dStyleActive(map);
+    ensureLight3dBuildings(map);
+    syncRoadLabelsForPitch(map);
+    return;
+  }
+  if (isOutdoorsStyleId(entry.id)) {
+    applyOutdoorsEnhancements(map);
+    enhanceBuildingExtrusionVisibility(map);
+    syncRoadLabelsForPitch(map);
     return;
   }
   if (entry.styleRef.kind !== 'raster') {
     enhanceBuildingExtrusionVisibility(map);
+  }
+  if (entry.styleRef.kind === 'hosted' && entry.styleRef.theme === 'light') {
+    applyLightBasemapSky(map);
+  }
+  if (entry.styleRef.kind === 'hosted' && entry.styleRef.theme === 'dark') {
+    applyDarkBasemapSky(map);
+  }
+
+  if (entry.styleRef.kind !== 'raster') {
+    applyMapStylePoiLabels(map, entry.basemapTone === 'light', poiLabelsVisible);
+    syncRoadLabelsForPitch(map);
   }
 }

@@ -3,8 +3,38 @@ export const MAPQUEST_MAP_STYLE_ID = 'mapquest-modern-styles-v6';
 export function getMapQuestMapInjectedCss(): string {
   return `
       .maplibregl-map {
-        position: relative !important;
         font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      }
+
+      /* Map Styles: the map container element is also .maplibregl-map (MapLibre v6). */
+      .mapstyles-map-host.maplibregl-map,
+      .mapstyles-map-host-frame.maplibregl-map {
+        width: 100% !important;
+        height: 100% !important;
+        line-height: 0 !important;
+      }
+      .mapstyles-map-host.maplibregl-map {
+        position: absolute !important;
+        inset: 0 !important;
+      }
+      .mapstyles-map-host-frame.maplibregl-map {
+        position: relative !important;
+      }
+      .mapstyles-map-host .maplibregl-canvas-container,
+      .mapstyles-map-host-frame .maplibregl-canvas-container {
+        position: absolute !important;
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+      }
+      .mapstyles-thumb-host.maplibregl-map {
+        line-height: 0 !important;
+      }
+      .mapstyles-thumb-host .maplibregl-canvas-container {
+        position: absolute !important;
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
       }
 
       .mq-tiles-ragged-reveal .maplibregl-canvas {

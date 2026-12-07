@@ -44,6 +44,15 @@ export const MAP_STYLE_SHOWCASE: MapStyleCamera = {
   bearing: 0,
 };
 
+/** Eastern Sierra / Mammoth — pitched view for vector hillshade + contours (Outdoors). */
+export const MAP_STYLE_OUTDOORS_SHOWCASE: MapStyleCamera = {
+  lng: -118.993,
+  lat: 37.633,
+  zoom: 11.2,
+  pitch: 55,
+  bearing: 25,
+};
+
 export const MAP_STYLE_ENTRIES: MapStyleConfigEntry[] = [
   {
     id: 'light',
@@ -54,9 +63,9 @@ export const MAP_STYLE_ENTRIES: MapStyleConfigEntry[] = [
     showcase: MAP_STYLE_SHOWCASE,
   },
   {
-    id: 'light-3d',
-    name: 'Light 3D',
-    description: 'MapQuest Light with realistic sunlit 3D buildings',
+    id: 'dynamic-3d',
+    name: 'Dynamic 3D',
+    description: 'MapQuest Light with sunlit 3D buildings and time-of-day lighting',
     basemapTone: 'light',
     styleRef: { kind: 'hosted', theme: 'light' },
     showcase: {
@@ -105,7 +114,7 @@ export const MAP_STYLE_ENTRIES: MapStyleConfigEntry[] = [
     description: 'Terrain and outdoor recreation',
     basemapTone: 'light',
     styleRef: { kind: 'file', fileName: 'outdoors.json' },
-    showcase: MAP_STYLE_SHOWCASE,
+    showcase: MAP_STYLE_OUTDOORS_SHOWCASE,
   },
 ];
 

@@ -1,0 +1,282 @@
+{
+  "light": {
+    "anchor": "map",
+    "color": "#FFF6E8",
+    "intensity": 0.55,
+    "position": [
+      1.5,
+      210,
+      62
+    ]
+  },
+  "layers": [
+    {
+      "id": "building-contact-shadow",
+      "type": "line",
+      "source": "omv",
+      "source-layer": "buildings",
+      "minzoom": 14.5,
+      "filter": [
+        "==",
+        [
+          "geometry-type"
+        ],
+        "Polygon"
+      ],
+      "paint": {
+        "line-color": "rgba(40,35,30,0.22)",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14.5,
+          3,
+          16,
+          6,
+          18,
+          14
+        ],
+        "line-blur": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14.5,
+          3,
+          16,
+          6,
+          18,
+          12
+        ],
+        "line-translate": [
+          3,
+          4
+        ],
+        "line-translate-anchor": "map",
+        "line-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14.5,
+          0,
+          15,
+          1
+        ]
+      }
+    },
+    {
+      "id": "building-ground-edge",
+      "type": "line",
+      "source": "omv",
+      "source-layer": "buildings",
+      "minzoom": 15,
+      "filter": [
+        "==",
+        [
+          "geometry-type"
+        ],
+        "Polygon"
+      ],
+      "paint": {
+        "line-color": "rgba(0,0,0,0.22)",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          15,
+          0.6,
+          18,
+          1.4
+        ]
+      }
+    },
+    {
+      "id": "building-storefront",
+      "type": "fill-extrusion",
+      "source": "omv",
+      "source-layer": "buildings",
+      "minzoom": 14,
+      "filter": [
+        "all",
+        [
+          "==",
+          [
+            "geometry-type"
+          ],
+          "Polygon"
+        ],
+        [
+          "<=",
+          [
+            "coalesce",
+            [
+              "get",
+              "min_height"
+            ],
+            0
+          ],
+          0
+        ]
+      ],
+      "paint": {
+        "fill-extrusion-color": "#8E877E",
+        "fill-extrusion-base": 0,
+        "fill-extrusion-height": [
+          "min",
+          4,
+          [
+            "coalesce",
+            [
+              "get",
+              "height"
+            ],
+            6
+          ]
+        ],
+        "fill-extrusion-vertical-gradient": false
+      }
+    },
+    {
+      "id": "building-3d",
+      "type": "fill-extrusion",
+      "source": "omv",
+      "source-layer": "buildings",
+      "minzoom": 14,
+      "filter": [
+        "==",
+        [
+          "geometry-type"
+        ],
+        "Polygon"
+      ],
+      "paint": {
+        "fill-extrusion-color": [
+          "case",
+          [
+            "!",
+            [
+              "has",
+              "height"
+            ]
+          ],
+          "#D6D1C8",
+          [
+            "interpolate",
+            [
+              "linear"
+            ],
+            [
+              "coalesce",
+              [
+                "get",
+                "height"
+              ],
+              8
+            ],
+            0,
+            "#D6D1C8",
+            180,
+            "#EEEBE5"
+          ]
+        ],
+        "fill-extrusion-base": [
+          "case",
+          [
+            ">",
+            [
+              "coalesce",
+              [
+                "get",
+                "min_height"
+              ],
+              0
+            ],
+            0
+          ],
+          [
+            "coalesce",
+            [
+              "get",
+              "min_height"
+            ],
+            0
+          ],
+          [
+            "min",
+            4,
+            [
+              "coalesce",
+              [
+                "get",
+                "height"
+              ],
+              6
+            ]
+          ]
+        ],
+        "fill-extrusion-height": [
+          "coalesce",
+          [
+            "get",
+            "height"
+          ],
+          6
+        ],
+        "fill-extrusion-vertical-gradient": true
+      }
+    },
+    {
+      "id": "building-roof",
+      "type": "fill-extrusion",
+      "source": "omv",
+      "source-layer": "buildings",
+      "minzoom": 14,
+      "filter": [
+        "==",
+        [
+          "geometry-type"
+        ],
+        "Polygon"
+      ],
+      "paint": {
+        "fill-extrusion-color": "#FFFDF8",
+        "fill-extrusion-base": [
+          "coalesce",
+          [
+            "get",
+            "height"
+          ],
+          6
+        ],
+        "fill-extrusion-height": [
+          "+",
+          [
+            "coalesce",
+            [
+              "get",
+              "height"
+            ],
+            6
+          ],
+          0.8
+        ],
+        "fill-extrusion-vertical-gradient": false
+      }
+    }
+  ]
+}

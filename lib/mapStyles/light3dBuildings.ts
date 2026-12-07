@@ -1,355 +1,93 @@
 import type { ExpressionSpecification, LayerSpecification, Map } from 'maplibre-gl';
+import {
+  MAP_STYLE_BUILDING_3D_FULL_ZOOM,
+  MAP_STYLE_BUILDING_3D_MIN_ZOOM,
+} from '@/lib/mapStyles/config';
+import { applyDynamic3dBuildingPaints } from '@/lib/mapStyles/dynamic3dBuildingPaints';
+import { reapplyLight3dTimeOfDay } from '@/lib/mapStyles/timeOfDay';
+import { syncRoadLabelsForPitch } from '@/lib/mapStyles/pitchedRoadLabels';
+import light3dBuildingsSpec from '@/public/styles/light-3d-buildings.json';
 
-export const LIGHT_3D_STYLE_ID = 'light-3d';
+export const DYNAMIC_3D_STYLE_ID = 'dynamic-3d';
+/** @deprecated use DYNAMIC_3D_STYLE_ID */
+export const LIGHT_3D_STYLE_ID = DYNAMIC_3D_STYLE_ID;
 
-const LAND_HALO = '#F4F0EA';
-const LIGHT_ANCHOR = 'map' as const;
+/** Present only on injected Light 3D stacks — not on Outdoors' in-style `building-3d`. */
+export const LIGHT_3D_MARKER_LAYER_ID = 'building-contact-shadow';
 
-const LIGHT3D_PREFIX = 'light3d-';
+const LIGHT3D_JSON_LAYER_IDS = light3dBuildingsSpec.layers.map((layer) => layer.id);
 
-const LIGHT3D_LAYER_IDS = [
-  `${LIGHT3D_PREFIX}footprint`,
-  `${LIGHT3D_PREFIX}shadow`,
-  `${LIGHT3D_PREFIX}storefront`,
-  `${LIGHT3D_PREFIX}walls`,
-  `${LIGHT3D_PREFIX}roof`,
-] as const;
+const LEGACY_LIGHT3D_PREFIX = 'light3d-';
 
-const H: ExpressionSpecification = ['coalesce', ['get', 'height'], 6];
-const MH: ExpressionSpecification = ['coalesce', ['get', 'min_height'], 0];
-const BUILDING_FILTER: ExpressionSpecification = ['==', ['geometry-type'], 'Polygon'];
+const FLAT_BUILDING_LAYER_IDS = ['building-fill', 'building_outline'] as const;
 
-function rise(value: ExpressionSpecification): ExpressionSpecification {
-  return ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, value];
+/** Hide hosted flat footprints once extrusions take over (no flat↔3D cliff at z14). */
+const FLAT_BUILDING_ZOOM_CEILING = MAP_STYLE_BUILDING_3D_MIN_ZOOM;
+
+/** Fraction of structural height visible at min zoom (city overview massing). */
+const DYNAMIC_3D_ZOOM_HEIGHT_FLOOR = 0.48;
+const DYNAMIC_3D_EXTRUSION_FULL_ZOOM = Math.max(
+  MAP_STYLE_BUILDING_3D_MIN_ZOOM + 2.2,
+  MAP_STYLE_BUILDING_3D_FULL_ZOOM - 1,
+);
+
+function isOmvBuildingLayer(layer: LayerSpecification): boolean {
+  const source = 'source' in layer ? layer.source : undefined;
+  const sourceLayer = 'source-layer' in layer ? layer['source-layer'] : undefined;
+  return source === 'omv' && sourceLayer === 'buildings';
 }
 
-/** Full structural height above min_height. */
-const STRUCT_H: ExpressionSpecification = ['-', H, MH];
+function removeForeign3dBuildingLayers(map: Map) {
+  const layers = map.getStyle()?.layers ?? [];
+  for (const layer of layers) {
+    const id = layer.id;
+    if (id.startsWith(LEGACY_LIGHT3D_PREFIX)) {
+      try {
+        if (map.getLayer(id)) map.removeLayer(id);
+      } catch {
+        /* ignore */
+      }
+      continue;
+    }
+    if (layer.type !== 'fill-extrusion' || !isOmvBuildingLayer(layer)) continue;
+    if (LIGHT3D_JSON_LAYER_IDS.includes(id)) continue;
+    try {
+      if (map.getLayer(id)) map.removeLayer(id);
+    } catch {
+      /* ignore */
+    }
+  }
+}
 
-const STOREFRONT_TOP: ExpressionSpecification = [
-  '+',
-  MH,
-  ['min', 4, ['max', 0, STRUCT_H]],
-];
+function hideFlatBuildingFootprints(map: Map) {
+  for (const id of FLAT_BUILDING_LAYER_IDS) {
+    if (!map.getLayer(id)) continue;
+    try {
+      const layer = map.getStyle()?.layers?.find((l) => l.id === id);
+      const minZ =
+        layer && 'minzoom' in layer && typeof layer.minzoom === 'number' ? layer.minzoom : 0;
+      map.setLayerZoomRange(id, minZ, FLAT_BUILDING_ZOOM_CEILING);
+    } catch {
+      /* ignore */
+    }
+  }
+}
 
-const ROOF_BASE: ExpressionSpecification = ['-', H, 0.5];
-
-const mod11: ExpressionSpecification = ['%', ['to-number', H], 11];
-const mod100: ExpressionSpecification = ['%', ['to-number', H], 100];
-const mod5: ExpressionSpecification = ['%', ['to-number', H], 5];
-const mod7: ExpressionSpecification = ['%', ['to-number', H], 7];
-
-const towerWallColor: ExpressionSpecification = [
-  'match',
-  mod11,
-  0,
-  '#93A3B0',
-  1,
-  '#6F777E',
-  2,
-  '#96A0A8',
-  3,
-  '#82909C',
-  4,
-  '#A9B6C0',
-  5,
-  '#BDBCB9',
-  6,
-  '#C8BFAF',
-  7,
-  '#757A7E',
-  8,
-  '#93A3B0',
-  9,
-  '#6F777E',
-  '#96A0A8',
-];
-
-const stoneColors: ExpressionSpecification = [
-  'match',
-  mod5,
-  0,
-  '#C8BFAF',
-  1,
-  '#BEAD95',
-  2,
-  '#BDAB96',
-  3,
-  '#D5D0C5',
-  '#E2DED8',
-];
-
-const concreteColors: ExpressionSpecification = [
-  'match',
-  mod5,
-  0,
-  '#BDBCB9',
-  1,
-  '#CACAC7',
-  2,
-  '#B0AFAB',
-  3,
-  '#C2C1BE',
-  '#BDBCB9',
-];
-
-const glassColors: ExpressionSpecification = [
-  'match',
-  mod5,
-  0,
-  '#93A3B0',
-  1,
-  '#6F777E',
-  2,
-  '#96A0A8',
-  3,
-  '#82909C',
-  '#A9B6C0',
-];
-
-const mod3: ExpressionSpecification = ['%', ['to-number', H], 3];
-
-const brickColors: ExpressionSpecification = [
-  'match',
-  mod3,
-  0,
-  '#9A7563',
-  1,
-  '#8D6E5F',
-  '#9A7563',
-];
-
-/** ±3.5% lightness neighbor separation (stable from height hash). */
-const lightnessJitter: ExpressionSpecification = [
-  '-',
-  ['%', ['to-number', ['*', H, 97]], 3],
-  1,
-];
-
-const darkColors: ExpressionSpecification = [
-  'match',
-  mod3,
-  0,
-  '#867769',
-  1,
-  '#757A7E',
-  '#867769',
-];
-
-const lowMidWallColor: ExpressionSpecification = [
-  'case',
-  ['<', mod100, 25],
-  stoneColors,
-  ['<', mod100, 50],
-  concreteColors,
-  ['<', mod100, 75],
-  ['case', ['>=', H, 15], glassColors, concreteColors],
-  ['<', mod100, 90],
-  ['case', ['>=', H, 12], brickColors, concreteColors],
-  darkColors,
-];
-
-const baseWallColor: ExpressionSpecification = [
-  'case',
-  ['!', ['has', 'height']],
-  '#BEBBB6',
-  ['>=', H, 80],
-  towerWallColor,
-  lowMidWallColor,
-];
-
-const wallColor: ExpressionSpecification = [
-  'case',
-  ['==', lightnessJitter, -1],
-  [
-    'case',
-    ['!', ['has', 'height']],
-    '#B5B2AD',
-    ['>=', H, 80],
-    towerWallColor,
-    lowMidWallColor,
-  ],
-  ['==', lightnessJitter, 1],
-  [
-    'case',
-    ['!', ['has', 'height']],
-    '#C7C4BF',
-    ['>=', H, 80],
-    towerWallColor,
-    lowMidWallColor,
-  ],
-  baseWallColor,
-];
-
-/** ~28% darker storefront band (paired neutrals). */
-const storefrontWallColor: ExpressionSpecification = [
-  'case',
-  ['!', ['has', 'height']],
-  '#8F8C87',
-  ['>=', H, 80],
-  [
-    'match',
-    mod11,
-    0,
-    '#6A7680',
-    1,
-    '#51565B',
-    2,
-    '#6D757C',
-    3,
-    '#5E6974',
-    4,
-    '#7A8490',
-    5,
-    '#878683',
-    6,
-    '#8F8678',
-    7,
-    '#53575A',
-    '#6D757C',
-  ],
-  [
-    'case',
-    ['<', mod100, 25],
-    [
-      'match',
-      mod5,
-      0,
-      '#8F8678',
-      1,
-      '#857C68',
-      2,
-      '#867864',
-      3,
-      '#959088',
-      '#9E9A94',
-    ],
-    ['<', mod100, 50],
-    [
-      'match',
-      mod5,
-      0,
-      '#878683',
-      1,
-      '#90908D',
-      2,
-      '#7C7B78',
-      3,
-      '#8A8986',
-      '#878683',
-    ],
-    ['<', mod100, 75],
-    [
-      'case',
-      ['>=', H, 15],
-      [
-        'match',
-        mod5,
-        0,
-        '#6A7680',
-        1,
-        '#51565B',
-        2,
-        '#6D757C',
-        3,
-        '#5E6974',
-        '#7A8490',
-      ],
-      [
-        'match',
-        mod5,
-        0,
-        '#878683',
-        1,
-        '#90908D',
-        2,
-        '#7C7B78',
-        3,
-        '#8A8986',
-        '#878683',
-      ],
-    ],
-    ['<', mod100, 90],
-    [
-      'case',
-      ['>=', H, 12],
-      [
-        'match',
-        mod3,
-        0,
-        '#6F5447',
-        1,
-        '#655045',
-        '#6F5447',
-      ],
-      [
-        'match',
-        mod5,
-        0,
-        '#878683',
-        1,
-        '#90908D',
-        2,
-        '#7C7B78',
-        3,
-        '#8A8986',
-        '#878683',
-      ],
-    ],
-    [
-      'match',
-      mod3,
-      0,
-      '#5F5349',
-      1,
-      '#53575A',
-      '#5F5349',
-    ],
-  ],
-];
-
-const roofColor: ExpressionSpecification = [
-  'case',
-  ['>=', H, 100],
-  ['match', mod7, 0, '#D4D4D3', 1, '#BABAB9', 2, '#D4D4D3', '#BABAB9'],
-  ['<', H, 40],
-  [
-    'case',
-    ['<', ['%', ['to-number', H], 25], 1],
-    '#9DA693',
-    [
-      'case',
-      ['<', H, 60],
-      ['match', mod5, 0, '#8B8B8B', 1, '#BABAB9', 2, '#D4D4D3', 3, '#8B8B8B', '#BABAB9'],
-      ['match', mod5, 0, '#D4D4D3', 1, '#BABAB9', 2, '#D4D4D3', '#BABAB9'],
-    ],
-  ],
-  [
-    'case',
-    ['<', H, 60],
-    ['match', mod5, 0, '#8B8B8B', 1, '#BABAB9', 2, '#D4D4D3', 3, '#8B8B8B', '#BABAB9'],
-    ['match', mod5, 0, '#D4D4D3', 1, '#BABAB9', 2, '#D4D4D3', '#BABAB9'],
-  ],
-];
-
+/** Above all road layers, below the first symbol (label) layer. */
 function findInsertBeforeLayerId(map: Map): string | undefined {
   const layers = map.getStyle()?.layers;
   if (!layers?.length) return undefined;
 
   let seenRoad = false;
   for (const layer of layers) {
-    if (layer.id.startsWith(LIGHT3D_PREFIX)) continue;
-    const source = 'source' in layer ? layer.source : undefined;
-    const sourceLayer = 'source-layer' in layer ? layer['source-layer'] : undefined;
-    if (source === 'omv' && sourceLayer === 'roads' && layer.type !== 'symbol') {
+    if (LIGHT3D_JSON_LAYER_IDS.includes(layer.id) || layer.id.startsWith(LEGACY_LIGHT3D_PREFIX)) {
+      continue;
+    }
+    if (isOmvRoadLayer(layer) && layer.type !== 'symbol') {
       seenRoad = true;
     }
     if (!seenRoad) continue;
-    if (
-      layer.type === 'symbol' &&
-      (/label|place-label|poi-label|oneway-label/i.test(layer.id) ||
-        layer.id.startsWith('place-label'))
-    ) {
+    if (layer.type === 'symbol') {
       return layer.id;
     }
   }
@@ -360,8 +98,14 @@ function findInsertBeforeLayerId(map: Map): string | undefined {
   return undefined;
 }
 
-function removeLight3dLayers(map: Map) {
-  for (const id of LIGHT3D_LAYER_IDS) {
+function isOmvRoadLayer(layer: LayerSpecification): boolean {
+  const source = 'source' in layer ? layer.source : undefined;
+  const sourceLayer = 'source-layer' in layer ? layer['source-layer'] : undefined;
+  return source === 'omv' && sourceLayer === 'roads';
+}
+
+function removeJsonBuildingLayers(map: Map) {
+  for (const id of LIGHT3D_JSON_LAYER_IDS) {
     try {
       if (map.getLayer(id)) map.removeLayer(id);
     } catch {
@@ -370,184 +114,184 @@ function removeLight3dLayers(map: Map) {
   }
 }
 
-function hideFlatBuildingLayers(map: Map) {
-  const layers = map.getStyle()?.layers ?? [];
-  for (const layer of layers) {
-    if (layer.id.startsWith(LIGHT3D_PREFIX)) continue;
-    const layerSource = 'source' in layer ? layer.source : undefined;
-    const sourceLayer = 'source-layer' in layer ? layer['source-layer'] : undefined;
-    if (layerSource !== 'omv' || sourceLayer !== 'buildings') continue;
+function isZoomHeightExpression(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value[0] === 'interpolate' &&
+    Array.isArray(value[2]) &&
+    value[2][0] === 'zoom'
+  );
+}
 
+function scaleExtrusionWithZoom(
+  map: Map,
+  layerId: string,
+  property: 'fill-extrusion-height' | 'fill-extrusion-base',
+) {
+  const raw = map.getPaintProperty(layerId, property);
+  if (raw == null || isZoomHeightExpression(raw)) return;
+
+  const full = raw as ExpressionSpecification;
+
+  map.setPaintProperty(layerId, property, [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    MAP_STYLE_BUILDING_3D_MIN_ZOOM,
+    ['*', DYNAMIC_3D_ZOOM_HEIGHT_FLOOR, full],
+    DYNAMIC_3D_EXTRUSION_FULL_ZOOM,
+    full,
+  ] as ExpressionSpecification);
+}
+
+function enhanceDynamic3dBuildingZoom(map: Map) {
+  for (const id of LIGHT3D_JSON_LAYER_IDS) {
+    const layer = map.getStyle()?.layers?.find((l) => l.id === id);
+    if (!layer || layer.type !== 'fill-extrusion') {
+      if (layer?.type === 'line' && map.getLayer(id)) {
+        try {
+          map.setLayerZoomRange(id, MAP_STYLE_BUILDING_3D_MIN_ZOOM + 0.5, 24);
+        } catch {
+          /* ignore */
+        }
+      }
+      continue;
+    }
     try {
-      if (layer.type === 'fill' || layer.type === 'line') {
-        const minZ = 'minzoom' in layer && typeof layer.minzoom === 'number' ? layer.minzoom : 0;
-        map.setLayerZoomRange(layer.id, minZ, 14.6);
-      }
-      if (layer.type === 'fill-extrusion') {
-        map.setLayoutProperty(layer.id, 'visibility', 'none');
-      }
+      map.setLayerZoomRange(id, MAP_STYLE_BUILDING_3D_MIN_ZOOM, 24);
+      scaleExtrusionWithZoom(map, id, 'fill-extrusion-height');
+      scaleExtrusionWithZoom(map, id, 'fill-extrusion-base');
+      map.setPaintProperty(id, 'fill-extrusion-opacity', [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        MAP_STYLE_BUILDING_3D_MIN_ZOOM,
+        0.72,
+        DYNAMIC_3D_EXTRUSION_FULL_ZOOM,
+        1,
+      ]);
     } catch {
-      /* layer mid-update */
+      /* style updating */
     }
   }
 }
 
-function configureLight(map: Map) {
-  try {
-    map.setLight({
-      anchor: LIGHT_ANCHOR,
-      color: '#FFFAF3',
-      intensity: 0.32,
-      position: [1.5, 210, 30],
-    });
-  } catch {
-    /* ignore */
-  }
-}
-
-const ROAD_LABEL_IDS = [
-  'label-road-service',
-  'label-road-street-tertiary',
-  'label-road-street-secondary',
-  'label-road-residential',
-] as const;
-
-const POI_LABEL_PREFIX = 'poi-label';
-
-function configureLabels(map: Map) {
-  const layers = map.getStyle()?.layers ?? [];
-  for (const layer of layers) {
-    if (layer.type !== 'symbol') continue;
+function addJsonBuildingLayers(map: Map, beforeId?: string) {
+  for (const layer of light3dBuildingsSpec.layers) {
     try {
-      if (layer.id === 'label-road-service') {
-        map.setLayerZoomRange(layer.id, 17, 24);
-      } else if (
-        layer.id === 'label-road-street-tertiary' ||
-        layer.id === 'label-road-street-secondary' ||
-        layer.id === 'label-road-residential'
-      ) {
-        map.setLayerZoomRange(layer.id, 16, 24);
+      map.addLayer(layer as LayerSpecification, beforeId);
+    } catch (e) {
+      if (process.env.NODE_ENV === 'development') {
+        // eslint-disable-next-line no-console -- dev diagnosis
+        console.warn('[Light 3D] failed to add layer', layer.id, e);
       }
-
-      const isRoadLabel = layer.id.startsWith('label-road');
-      const isPoiLabel = layer.id.startsWith(POI_LABEL_PREFIX);
-      if (isRoadLabel || isPoiLabel) {
-        map.setPaintProperty(layer.id, 'text-halo-width', 1.5);
-        map.setPaintProperty(layer.id, 'text-halo-color', LAND_HALO);
-      }
-    } catch {
-      /* ignore */
-    }
-  }
-
-  for (const id of ROAD_LABEL_IDS) {
-    if (!map.getLayer(id)) continue;
-    try {
-      if (id === 'label-road-service') map.setLayerZoomRange(id, 17, 24);
-      else map.setLayerZoomRange(id, 16, 24);
-    } catch {
-      /* ignore */
     }
   }
 }
 
-function addLight3dLayers(map: Map, beforeId?: string) {
-  const extrusionSource = {
-    source: 'omv',
-    'source-layer': 'buildings',
-    minzoom: 14,
-    filter: BUILDING_FILTER,
-  } as const;
-
-  const footprint: LayerSpecification = {
-    id: `${LIGHT3D_PREFIX}footprint`,
-    type: 'fill',
-    source: 'omv',
-    'source-layer': 'buildings',
-    minzoom: 14,
-    filter: BUILDING_FILTER,
-    paint: {
-      'fill-color': '#DDDAD4',
-      'fill-opacity': 1,
-    },
-  };
-
-  const shadow: LayerSpecification = {
-    id: `${LIGHT3D_PREFIX}shadow`,
-    type: 'line',
-    source: 'omv',
-    'source-layer': 'buildings',
-    minzoom: 14,
-    filter: BUILDING_FILTER,
-    paint: {
-      'line-color': 'rgba(45, 42, 38, 0.22)',
-      'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.5, 16, 1.5],
-      'line-blur': 2.5,
-      'line-translate': [2, 3],
-      'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.55, 0.85],
-    },
-  };
-
-  const storefront: LayerSpecification = {
-    id: `${LIGHT3D_PREFIX}storefront`,
-    type: 'fill-extrusion',
-    ...extrusionSource,
-    paint: {
-      'fill-extrusion-color': storefrontWallColor,
-      'fill-extrusion-base': rise(MH),
-      'fill-extrusion-height': rise(STOREFRONT_TOP),
-      'fill-extrusion-opacity': 1,
-      'fill-extrusion-vertical-gradient': true,
-    },
-  };
-
-  const walls: LayerSpecification = {
-    id: `${LIGHT3D_PREFIX}walls`,
-    type: 'fill-extrusion',
-    ...extrusionSource,
-    paint: {
-      'fill-extrusion-color': wallColor,
-      'fill-extrusion-base': rise(STOREFRONT_TOP),
-      'fill-extrusion-height': rise(ROOF_BASE),
-      'fill-extrusion-opacity': 1,
-      'fill-extrusion-vertical-gradient': true,
-    },
-  };
-
-  const roof: LayerSpecification = {
-    id: `${LIGHT3D_PREFIX}roof`,
-    type: 'fill-extrusion',
-    ...extrusionSource,
-    paint: {
-      'fill-extrusion-color': roofColor,
-      'fill-extrusion-base': rise(ROOF_BASE),
-      'fill-extrusion-height': rise(H),
-      'fill-extrusion-opacity': 1,
-      'fill-extrusion-vertical-gradient': false,
-    },
-  };
-
-  const specs = [footprint, shadow, storefront, walls, roof];
-  for (const spec of specs) {
-    map.addLayer(spec, beforeId);
-  }
+export function hasLight3dRuntimeStack(map: Map): boolean {
+  return Boolean(map.getLayer(LIGHT_3D_MARKER_LAYER_ID));
 }
+
 
 /**
- * Adds realistic 3D buildings on top of the hosted MapQuest Light style.
+ * Adds 3D buildings on top of the hosted MapQuest Light style using light-3d-buildings.json.
  * Safe to call on every `style.load` when Light 3D is active (idempotent).
  */
-export function applyLight3dBuildings(map: Map): void {
-  if (!map.getSource('omv')) return;
+export function teardownLight3dBuildings(map: Map): void {
+  removeJsonBuildingLayers(map);
+  for (const id of FLAT_BUILDING_LAYER_IDS) {
+    if (!map.getLayer(id)) continue;
+    try {
+      const layer = map.getStyle()?.layers?.find((l) => l.id === id);
+      const minZ =
+        layer && 'minzoom' in layer && typeof layer.minzoom === 'number' ? layer.minzoom : 0;
+      map.setLayerZoomRange(id, minZ, 24);
+    } catch {
+      /* ignore */
+    }
+  }
+}
 
-  removeLight3dLayers(map);
-  hideFlatBuildingLayers(map);
-  const beforeId = findInsertBeforeLayerId(map);
-  addLight3dLayers(map, beforeId);
-  configureLight(map);
-  configureLabels(map);
+export function applyLight3dBuildings(map: Map): boolean {
+  if (!map.getSource('omv')) return false;
+
+  try {
+    removeJsonBuildingLayers(map);
+    removeForeign3dBuildingLayers(map);
+    hideFlatBuildingFootprints(map);
+
+    const beforeId = findInsertBeforeLayerId(map);
+    addJsonBuildingLayers(map, beforeId);
+    enhanceDynamic3dBuildingZoom(map);
+    const paintBuildings = () => {
+      enhanceDynamic3dBuildingZoom(map);
+      applyDynamic3dBuildingPaints(map);
+    };
+    paintBuildings();
+    map.once('idle', paintBuildings);
+    reapplyLight3dTimeOfDay(map);
+    return hasLight3dRuntimeStack(map) && Boolean(map.getLayer('building-3d'));
+  } catch (e) {
+    if (process.env.NODE_ENV === 'development') {
+      // eslint-disable-next-line no-console -- dev diagnosis
+      console.warn('[Light 3D] apply failed', e);
+    }
+    return false;
+  }
+}
+
+const light3dRetryCleanup = new WeakMap<Map, () => void>();
+
+function stopLight3dRetry(map: Map) {
+  light3dRetryCleanup.get(map)?.();
+  light3dRetryCleanup.delete(map);
+}
+
+/** Keep trying until `omv` is ready (Light ↔ Light 3D does not fire `style.load`). */
+export function ensureLight3dBuildings(map: Map): void {
+  stopLight3dRetry(map);
+
+  let cancelled = false;
+  const detach = () => {
+    if (cancelled) return;
+    cancelled = true;
+    map.off('sourcedata', onSourceData);
+    light3dRetryCleanup.delete(map);
+  };
+
+  const attempt = () => {
+    if (cancelled) return false;
+    const ok = applyLight3dBuildings(map);
+    if (ok) {
+      syncRoadLabelsForPitch(map);
+      detach();
+    }
+    return ok;
+  };
+
+  if (attempt()) return;
+
+  const onSourceData = (e: { sourceId?: string; isSourceLoaded?: boolean }) => {
+    if (cancelled || e.sourceId !== 'omv') return;
+    if (e.isSourceLoaded === false) return;
+    attempt();
+  };
+
+  map.on('sourcedata', onSourceData);
+  map.once('idle', () => attempt());
+
+  light3dRetryCleanup.set(map, () => {
+    cancelled = true;
+    map.off('sourcedata', onSourceData);
+    light3dRetryCleanup.delete(map);
+  });
+}
+
+export function cancelLight3dRetry(map: Map): void {
+  stopLight3dRetry(map);
 }
 
 export function isLight3dStyleId(styleId: string): boolean {
-  return styleId === LIGHT_3D_STYLE_ID;
+  return styleId === DYNAMIC_3D_STYLE_ID;
 }

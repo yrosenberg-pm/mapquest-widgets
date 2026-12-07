@@ -13,6 +13,15 @@
   },
   "sprite": "https://static.mqcdn.com/shared/map_styles/global/here/production/sprites/vivid_09_22_22-12-53",
   "glyphs": "https://static.mqcdn.com/shared/map_styles/production/fonts/{fontstack}/{range}.pbf",
+  "sky": {
+    "sky-color": "#6BA3C7",
+    "horizon-color": "#E6DFD0",
+    "fog-color": "#E8E2D6",
+    "sky-horizon-blend": 0.45,
+    "horizon-fog-blend": 0.55,
+    "fog-ground-blend": 0.65,
+    "atmosphere-blend": 0.12
+  },
   "layers": [
     {
       "id": "background-base",
@@ -268,21 +277,21 @@
       "filter": ["==", ["get", "kind"], "shadow"],
       "layout": {"visibility": "visible"},
       "paint": {
-        "fill-color": "#5E5A52",
+        "fill-color": "#3D3830",
         "fill-opacity": [
           "interpolate",
           ["linear"],
           ["zoom"],
           5,
-          0.12,
+          0.14,
           9,
-          0.18,
+          0.24,
           11,
-          0.15,
+          0.21,
           13,
-          0.12,
+          0.17,
           16,
-          0.07,
+          0.09,
           18,
           0.04
         ]
@@ -302,15 +311,15 @@
           ["linear"],
           ["zoom"],
           5,
-          0.25,
+          0.3,
           10,
-          0.38,
+          0.44,
           13,
-          0.28,
+          0.34,
           16,
-          0.15,
+          0.2,
           18,
-          0.08
+          0.1
         ]
       }
     },
@@ -322,7 +331,7 @@
       "minzoom": 13,
       "filter": ["!", ["==", ["%", ["get", "height"], 100], 0]],
       "paint": {
-        "line-color": "#B29A7A",
+        "line-color": "#B8956E",
         "line-width": [
           "interpolate",
           ["linear"],
@@ -340,10 +349,12 @@
           ["zoom"],
           13,
           0,
-          13.6,
-          0.3,
+          13.4,
+          0.38,
           16,
-          0.45
+          0.52,
+          18,
+          0.58
         ]
       }
     },
@@ -355,7 +366,7 @@
       "minzoom": 11,
       "filter": ["==", ["%", ["get", "height"], 100], 0],
       "paint": {
-        "line-color": "#94754F",
+        "line-color": "#8A6642",
         "line-width": [
           "interpolate",
           ["linear"],
@@ -371,12 +382,14 @@
           "interpolate",
           ["linear"],
           ["zoom"],
-          11,
+          10,
           0,
-          11.6,
-          0.35,
-          15,
-          0.55
+          10.8,
+          0.42,
+          14,
+          0.58,
+          18,
+          0.65
         ]
       }
     },

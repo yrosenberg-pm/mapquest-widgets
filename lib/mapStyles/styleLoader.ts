@@ -60,6 +60,14 @@ export function mapStyleEntryKey(entry: MapStyleConfigEntry): string {
   return `file:${ref.fileName}`;
 }
 
+/** Same URL/spec as MapLibre `setStyle` target — Light vs Light 3D share `hosted:light`. */
+export function mapStyleDocumentKey(entry: MapStyleConfigEntry): string {
+  const ref = entry.styleRef;
+  if (ref.kind === 'hosted') return `hosted:${ref.theme}`;
+  if (ref.kind === 'raster') return `raster:${ref.tileType}`;
+  return `file:${ref.fileName}`;
+}
+
 /** Public style URL for snippets / copy panel (no real API key). */
 export function publicStyleUrl(entry: MapStyleConfigEntry, origin: string): string {
   if (entry.styleRef.kind === 'hosted') {

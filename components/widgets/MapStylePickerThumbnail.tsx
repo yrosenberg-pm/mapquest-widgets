@@ -6,7 +6,7 @@ import type { MapStyleConfigEntry } from '@/lib/mapStyles/config';
 import { mapQuestMapsReady } from '@/lib/mapquestResourceProxy';
 import { applyMapStyleBuildingPass } from '@/lib/mapStyles/buildingExtrusion';
 import { createMapQuestTransformRequest, resolveStyleLoadTarget } from '@/lib/mapStyles/styleLoader';
-import { MAP_WIDGET_CANVAS_CONTEXT } from '@/lib/maplibre/mapCanvasContext';
+import { logMapAntialiasDev, MAP_WIDGET_MAP_ANTIALIAS } from '@/lib/maplibre/mapCanvasContext';
 import { registerMaplibreWorker } from '@/lib/maplibre/registerWorker';
 import { Map as MaplibreMap } from 'maplibre-gl';
 
@@ -64,15 +64,21 @@ export default function MapStylePickerThumbnail({ entry, apiKey = '', active, ac
       touchZoomRotate: false,
       keyboard: false,
       transformRequest: createMapQuestTransformRequest(apiKey),
-      canvasContextAttributes: MAP_WIDGET_CANVAS_CONTEXT,
+      ...MAP_WIDGET_MAP_ANTIALIAS,
     });
 
     mapRef.current = map;
+
+    const onLoad = () => {
+      if (disposed) return;
+      logMapAntialiasDev(map);
+    };
 
     const onStyleLoad = () => {
       if (disposed) return;
       applyMapStyleBuildingPass(map, entry);
     };
+    map.on('load', onLoad);
     map.on('style.load', onStyleLoad);
 
     const onError = () => {
@@ -103,6 +109,7 @@ export default function MapStylePickerThumbnail({ entry, apiKey = '', active, ac
 
     return () => {
       disposed = true;
+      map.off('load', onLoad);
       map.off('style.load', onStyleLoad);
       map.off('error', onError);
       map.off('idle', onIdle);
@@ -118,7 +125,7 @@ export default function MapStylePickerThumbnail({ entry, apiKey = '', active, ac
   return (
     <div
       ref={hostRef}
-      className="relative w-full h-14 rounded-lg overflow-hidden"
+      className="mapstyles-thumb-host relative w-full h-14 rounded-lg overflow-hidden"
       style={{
         background: 'var(--bg-input)',
         border: `1px solid ${active ? accentColor : 'var(--border-subtle)'}`,
