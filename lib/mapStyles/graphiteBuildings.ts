@@ -1,0 +1,1 @@
+export const GRAPHITE_STYLE_ID = 'graphite';

@@ -69,11 +69,11 @@ export const MAP_STYLE_ENTRIES: MapStyleConfigEntry[] = [
     basemapTone: 'light',
     styleRef: { kind: 'hosted', theme: 'light' },
     showcase: {
-      lng: -87.6298,
-      lat: 41.8819,
-      zoom: 15.8,
-      pitch: 55,
-      bearing: 24,
+      lng: -115.1618,
+      lat: 36.1225,
+      zoom: 16.05,
+      pitch: 52,
+      bearing: 262,
     },
   },
   {
@@ -106,7 +106,13 @@ export const MAP_STYLE_ENTRIES: MapStyleConfigEntry[] = [
     description: 'High-contrast charcoal basemap with crisp road hierarchy',
     basemapTone: 'dark',
     styleRef: { kind: 'file', fileName: 'graphite.json' },
-    showcase: MAP_STYLE_SHOWCASE,
+    showcase: {
+      lng: -115.1605,
+      lat: 36.1258,
+      zoom: 16.05,
+      pitch: 52,
+      bearing: 258,
+    },
   },
   {
     id: 'outdoors',

@@ -529,6 +529,7 @@ export async function getDirections(
       to,
       routeType,
       useTraffic: 'true', // Enable real-time traffic
+      fullShape: 'true',
     });
 
     if (options?.avoidTolls) {

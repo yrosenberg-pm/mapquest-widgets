@@ -49,6 +49,7 @@ import {
   ComparableSalesMap,
   MapillaryStreetViewShowcase,
   MapStylesWidget,
+  MapStylesTiltHint,
 } from '@/components/widgets';
 
 import { prefetchMapQuestVectorStyles } from '@/lib/mapquestVectorPrefetch';
@@ -388,6 +389,7 @@ export default function WidgetPage() {
             recordingMode={mapStylesFlyover.recordingMode}
             flyoverPlaying={mapStylesFlyover.flyoverPlaying}
             recordingFrame={mapStylesFlyover.recordingFrame}
+            onPlaybackActiveChange={mapStylesFlyover.setFlyoverPlaying}
           />
         );
       case 'streetview-showcase':
@@ -444,24 +446,31 @@ export default function WidgetPage() {
           {isMapStylesRoute ? (
             <div
               ref={widgetMeasureRef}
-              className="mx-auto flex w-full min-w-0 max-w-[1560px] flex-col gap-4 xl:flex-row xl:items-start xl:justify-center"
+              className="mx-auto flex w-full min-w-0 max-w-[1560px] flex-col gap-4 lg:flex-row lg:items-start lg:justify-center"
             >
-              <div
-                className="w-full min-w-0 xl:flex-1 xl:max-w-[1120px]"
-                style={{
-                  borderRadius,
-                  boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-                  overflow: 'hidden',
-                }}
-              >
-                {renderWidget()}
+              <div className="w-fit max-w-full min-w-0">
+                <div
+                  className="w-full"
+                  style={{
+                    borderRadius,
+                    boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {renderWidget()}
+                </div>
+                <MapStylesTiltHint
+                  className="w-full max-w-[1120px] pr-0.5"
+                  darkMode={darkMode}
+                  hidden={mapStylesFlyover.recordingMode && mapStylesFlyover.flyoverPlaying}
+                />
               </div>
               <MapStylesGetStylePanel
                 selection={mapStylesSelection}
                 darkMode={mapStylesShellDark}
                 accentColor={accentColor}
                 borderRadius={borderRadius}
-                className="w-full min-w-0 xl:w-[400px] xl:flex-shrink-0 xl:self-start"
+                className="w-full min-w-0 lg:w-[min(400px,34vw)] lg:max-w-[400px] lg:flex-shrink-0 lg:self-start"
                 flyover={{
                   mapRef: mapStylesFlyover.mapRef,
                   mapReady: mapStylesFlyover.mapReady,

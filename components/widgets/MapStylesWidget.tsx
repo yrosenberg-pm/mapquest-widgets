@@ -9,6 +9,9 @@ import {
   Loader2,
   MapPin,
   Moon,
+  Navigation,
+  Pause,
+  Play,
   Search,
   Square,
   Sun,
@@ -44,6 +47,12 @@ import {
   unregisterLight3dTintOverlay,
 } from '@/lib/mapStyles/light3dTimeOfDay';
 import { DYNAMIC_3D_STYLE_ID } from '@/lib/mapStyles/light3dBuildings';
+import { isMapStyleNavigateEnabled } from '@/lib/mapStyles/mapStyleNavigate';
+import {
+  createDynamic3dRouteNavigate,
+  type Dynamic3dNavigatePhase,
+} from '@/lib/mapStyles/dynamic3dRouteNavigate';
+import { registerDynamic3dRouteNavigate } from '@/lib/mapStyles/dynamic3dNavigateRegistry';
 import { attachPitchedRoadLabelSync, syncRoadLabelsForPitch } from '@/lib/mapStyles/pitchedRoadLabels';
 import { onceIdleRuntimeRetry, runMapStyleRuntimePass } from '@/lib/mapStyles/styleRuntimePass';
 import { mapQuestMapsReady } from '@/lib/mapquestResourceProxy';
@@ -83,9 +92,31 @@ interface MapStylesWidgetProps extends DemoMapProps {
   recordingMode?: boolean;
   flyoverPlaying?: boolean;
   recordingFrame?: MapStylesRecordingFrame;
+  /** Fired when Navigate drive starts/stops (recording chrome, flyover panel). */
+  onPlaybackActiveChange?: (active: boolean) => void;
 }
 
 const STYLE_STRIP_SCROLL_PX = 172;
+
+export function MapStylesTiltHint({
+  hidden = false,
+  className = '',
+  darkMode = false,
+}: {
+  hidden?: boolean;
+  className?: string;
+  darkMode?: boolean;
+}) {
+  if (hidden) return null;
+  return (
+    <p
+      className={`mt-1.5 w-full text-right text-[10px] leading-snug pointer-events-none select-none ${className}`.trim()}
+      style={{ color: darkMode ? 'rgba(255,255,255,0.55)' : 'rgba(71,85,105,0.82)' }}
+    >
+      Tilt: ⌘ + two‑finger scroll · pinch to zoom
+    </p>
+  );
+}
 
 const LIGHT3D_TIME_PHASES: {
   id: Light3dPhaseId;
@@ -114,6 +145,7 @@ export default function MapStylesWidget({
   recordingFrame = 'fit',
   defaultMapCenter,
   defaultMapZoom,
+  onPlaybackActiveChange,
 }: MapStylesWidgetProps) {
   const mapHostRef = useRef<HTMLDivElement>(null);
   const styleStripRef = useRef<HTMLDivElement>(null);
@@ -132,6 +164,11 @@ export default function MapStylesWidget({
   const styleWatchdogRef = useRef(0);
   const prevSelectedStyleIdRef = useRef<string>(DEFAULT_MAP_STYLE_ID);
   const stopLight3dSimRef = useRef<(() => void) | null>(null);
+  const navigateRef = useRef<ReturnType<typeof createDynamic3dRouteNavigate> | null>(null);
+  const onPlaybackActiveChangeRef = useRef(onPlaybackActiveChange);
+  onPlaybackActiveChangeRef.current = onPlaybackActiveChange;
+  const [navigatePhase, setNavigatePhase] = useState<Dynamic3dNavigatePhase>('idle');
+  const [navigateError, setNavigateError] = useState<string | null>(null);
   const [light3dPhase, setLight3dPhase] = useState<Light3dPhaseId>('day');
   const [light3dSimRunning, setLight3dSimRunning] = useState(false);
   const [light3dSimClock, setLight3dSimClock] = useState<string | null>(null);
@@ -562,6 +599,7 @@ export default function MapStylesWidget({
   const handleLight3dDayNightSim = useCallback(() => {
     const map = mapRef.current;
     if (!map || selectedId !== DYNAMIC_3D_STYLE_ID) return;
+    onDynamic3dStyleActive(map);
     if (light3dSimRunning) {
       stopLight3dSimulation();
       return;
@@ -596,12 +634,67 @@ export default function MapStylesWidget({
       stopLight3dSimulation();
       clearLight3dTimeOfDay(map);
       setDynamic3dTint('#FFFFFF');
+      navigateRef.current?.stop();
+    }
+    if (!isMapStyleNavigateEnabled(selectedId) && navigatePhase !== 'idle') {
+      navigateRef.current?.stop();
     }
     prevSelectedStyleIdRef.current = selectedId;
   }, [selectedId, mapReady, stopLight3dSimulation]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !isMapStyleNavigateEnabled(selectedId)) {
+      navigateRef.current?.destroy();
+      navigateRef.current = null;
+      registerDynamic3dRouteNavigate(null);
+      setNavigatePhase('idle');
+      setNavigateError(null);
+      return;
+    }
+    const controller = createDynamic3dRouteNavigate(map, {
+      styleId: selectedId,
+      onPhaseChange: setNavigatePhase,
+      onPlaybackActiveChange: (active) => onPlaybackActiveChangeRef.current?.(active),
+      onError: (message) => setNavigateError(message),
+    });
+    navigateRef.current = controller;
+    registerDynamic3dRouteNavigate(controller);
+    return () => {
+      controller.destroy();
+      if (navigateRef.current === controller) {
+        navigateRef.current = null;
+        registerDynamic3dRouteNavigate(null);
+      }
+    };
+  }, [mapReady, selectedId]);
+
   const recordingCleanUi = recordingMode && flyoverPlaying;
   const showLight3dTimeUi = selectedId === DYNAMIC_3D_STYLE_ID && !recordingCleanUi;
+  const showNavigateUi = isMapStyleNavigateEnabled(selectedId) && !recordingCleanUi;
+  const navigateActive = navigatePhase === 'driving' || navigatePhase === 'paused' || navigatePhase === 'loading';
+
+  const handleNavigate = useCallback(() => {
+    const nav = navigateRef.current;
+    if (!nav) return;
+    setNavigateError(null);
+    if (navigatePhase === 'idle') {
+      void nav.start();
+      return;
+    }
+    if (navigatePhase === 'driving') {
+      nav.pause();
+      return;
+    }
+    if (navigatePhase === 'paused') {
+      nav.resume();
+      return;
+    }
+  }, [navigatePhase]);
+
+  const handleNavigateStop = useCallback(() => {
+    navigateRef.current?.stop();
+  }, []);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -644,7 +737,7 @@ export default function MapStylesWidget({
 
   return (
     <div
-      className="prism-widget w-full max-w-[1120px] min-w-0"
+      className="prism-widget w-full max-w-full min-w-0 md:w-[1120px]"
       {...prismWidgetThemeProps(darkMode)}
       style={{ fontFamily: fontFamily || 'var(--brand-font)', '--brand-primary': accentColor } as React.CSSProperties}
     >
@@ -656,12 +749,9 @@ export default function MapStylesWidget({
         icon={<Layers className="w-4 h-4" />}
       />
 
-      <div
-        className="flex flex-col min-h-0"
-        style={{ height: 'min(720px, max(380px, calc(100svh - 11rem)))' }}
-      >
+      <div className="flex flex-col min-h-0 h-[clamp(280px,62vh,800px)] max-h-[calc(100svh-7rem)] sm:max-h-[calc(100svh-8rem)]">
         <div
-          className={`relative flex-1 min-h-[260px] w-full isolate ${recordingCleanUi ? 'overflow-auto flex items-center justify-center bg-black/90' : 'overflow-hidden'}`}
+          className={`relative flex-1 min-h-[200px] sm:min-h-[240px] w-full isolate ${recordingCleanUi ? 'overflow-auto flex items-center justify-center bg-black/90' : 'overflow-hidden'}`}
         >
           <div
             className={`z-0 ${recordingCleanUi && recordingFrameSize ? 'relative shrink-0 h-full w-full' : 'absolute inset-0 h-full w-full'}`}
@@ -779,95 +869,160 @@ export default function MapStylesWidget({
           )}
             </div>
 
-            <button
-              type="button"
-              aria-pressed={poiLabelsVisible}
-              aria-label={poiLabelsVisible ? 'Hide place names on map' : 'Show place names on map'}
-              onClick={() => setPoiLabelsVisible((v) => !v)}
-              className={`mapstyles-poi-labels-ui pointer-events-auto absolute bottom-14 left-3 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium shadow-md transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] ${recordingCleanUi ? 'hidden' : ''}`}
-              style={{
-                background: 'var(--bg-widget)',
-                border: '1px solid var(--border-subtle)',
-                color: poiLabelsVisible ? 'var(--text-main)' : 'var(--text-muted)',
-              }}
-            >
-              <Tag className="w-3.5 h-3.5 flex-shrink-0" style={{ color: accentColor }} aria-hidden />
-              Place names
-            </button>
-
-            {showLight3dTimeUi && (
-              <div className="mapstyles-light3d-time-ui pointer-events-auto absolute bottom-3 left-1/2 z-[2] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2">
-                <div
-                  className="flex items-center rounded-lg p-0.5 shadow-md"
-                  role="group"
-                  aria-label="Time of day"
-                  style={{
-                    background: 'var(--bg-widget)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  {LIGHT3D_TIME_PHASES.map(({ id, label, Icon }) => {
-                    const active = light3dPhase === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => handleLight3dPhase(id)}
-                        className="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
-                        style={{
-                          color: active ? 'var(--text-main)' : 'var(--text-muted)',
-                          background: active ? 'var(--bg-panel)' : 'transparent',
-                        }}
-                      >
-                        <Icon
-                          className="h-3.5 w-3.5 flex-shrink-0"
-                          style={{ color: active ? accentColor : 'currentColor' }}
-                          aria-hidden
-                        />
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
+            {!recordingCleanUi && (
+              <div className="mapstyles-map-controls pointer-events-auto absolute bottom-2 sm:bottom-3 inset-x-2 sm:inset-x-3 z-[2] flex flex-wrap items-center justify-center gap-1 sm:gap-1.5">
                 <button
                   type="button"
-                  onClick={handleLight3dDayNightSim}
-                  className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium shadow-md transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
+                  aria-pressed={poiLabelsVisible}
+                  aria-label={poiLabelsVisible ? 'Hide place names on map' : 'Show place names on map'}
+                  onClick={() => setPoiLabelsVisible((v) => !v)}
+                  className="mapstyles-poi-labels-ui flex items-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium shadow-md transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
                   style={{
                     background: 'var(--bg-widget)',
                     border: '1px solid var(--border-subtle)',
-                    color: 'var(--text-main)',
+                    color: poiLabelsVisible ? 'var(--text-main)' : 'var(--text-muted)',
                   }}
                 >
-                  {light3dSimRunning ? (
-                    <>
-                      <Square className="h-3.5 w-3.5 flex-shrink-0" style={{ color: accentColor }} aria-hidden />
-                      Stop
-                      {light3dSimClock && (
-                        <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                          {light3dSimClock}
-                        </span>
+                  <Tag className="w-3.5 h-3.5 flex-shrink-0" style={{ color: accentColor }} aria-hidden />
+                  Place names
+                </button>
+
+                {showLight3dTimeUi && (
+                  <>
+                    <div
+                      className="flex items-center rounded-lg p-0.5 shadow-md"
+                      role="group"
+                      aria-label="Time of day"
+                      style={{
+                        background: 'var(--bg-widget)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      {LIGHT3D_TIME_PHASES.map(({ id, label, Icon }) => {
+                        const active = light3dPhase === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => handleLight3dPhase(id)}
+                            className="flex items-center gap-1 rounded-md px-1.5 sm:px-2 py-1.5 text-[11px] sm:text-xs font-medium transition-colors hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
+                            style={{
+                              color: active ? 'var(--text-main)' : 'var(--text-muted)',
+                              background: active ? 'var(--bg-panel)' : 'transparent',
+                            }}
+                          >
+                            <Icon
+                              className="h-3.5 w-3.5 flex-shrink-0"
+                              style={{ color: active ? accentColor : 'currentColor' }}
+                              aria-hidden
+                            />
+                            <span className="hidden min-[480px]:inline">{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleLight3dDayNightSim}
+                      className="flex items-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium shadow-md transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
+                      style={{
+                        background: 'var(--bg-widget)',
+                        border: '1px solid var(--border-subtle)',
+                        color: 'var(--text-main)',
+                      }}
+                    >
+                      {light3dSimRunning ? (
+                        <>
+                          <Square className="h-3.5 w-3.5 flex-shrink-0" style={{ color: accentColor }} aria-hidden />
+                          Stop
+                          {light3dSimClock && (
+                            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                              {light3dSimClock}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="max-w-[11rem] sm:max-w-none truncate">Simulate dawn → night → dawn</span>
                       )}
+                    </button>
+                  </>
+                )}
+
+                {showNavigateUi &&
+                  (navigateActive ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleNavigate}
+                        disabled={navigatePhase === 'loading'}
+                        className="flex items-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium shadow-md transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] disabled:opacity-60"
+                        style={{
+                          background: 'var(--bg-widget)',
+                          border: '1px solid var(--border-subtle)',
+                          color: 'var(--text-main)',
+                        }}
+                      >
+                        {navigatePhase === 'loading' ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: accentColor }} aria-hidden />
+                            Loading…
+                          </>
+                        ) : navigatePhase === 'paused' ? (
+                          <>
+                            <Play className="h-3.5 w-3.5" style={{ color: accentColor }} aria-hidden />
+                            Resume
+                          </>
+                        ) : (
+                          <>
+                            <Pause className="h-3.5 w-3.5" style={{ color: accentColor }} aria-hidden />
+                            Pause
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleNavigateStop}
+                        className="flex items-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium shadow-md transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
+                        style={{
+                          background: 'var(--bg-widget)',
+                          border: '1px solid var(--border-subtle)',
+                          color: 'var(--text-main)',
+                        }}
+                      >
+                        <Square className="h-3.5 w-3.5" style={{ color: accentColor }} aria-hidden />
+                        Stop
+                      </button>
                     </>
                   ) : (
-                    'Simulate dawn → night → dawn'
-                  )}
-                </button>
+                    <button
+                      type="button"
+                      onClick={handleNavigate}
+                      disabled={!mapQuestMapsReady(apiKey)}
+                      className="flex items-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium shadow-md transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] disabled:opacity-60"
+                      style={{
+                        background: 'var(--bg-widget)',
+                        border: '1px solid var(--border-subtle)',
+                        color: 'var(--text-main)',
+                      }}
+                    >
+                      <Navigation className="h-3.5 w-3.5" style={{ color: accentColor }} aria-hidden />
+                      Navigate
+                    </button>
+                  ))}
               </div>
             )}
 
-            <p
-              className={`absolute bottom-10 right-2 max-w-[200px] text-right text-[10px] leading-snug pointer-events-none select-none ${recordingCleanUi ? 'hidden' : ''}`}
-              style={{
-                color: mapAttributionDark ? 'rgba(255,255,255,0.72)' : 'rgba(31,41,55,0.65)',
-                textShadow: mapAttributionDark
-                  ? '0 1px 2px rgba(0,0,0,0.45)'
-                  : '0 1px 2px rgba(255,255,255,0.8)',
-              }}
-            >
-              Tilt: ⌘ + two‑finger scroll · pinch to zoom
-            </p>
+            {navigateError && showNavigateUi && (
+              <p
+                className="pointer-events-none absolute bottom-12 sm:bottom-14 inset-x-2 sm:inset-x-3 z-[2] text-center text-[11px] leading-snug"
+                style={{ color: 'var(--color-error)' }}
+                role="alert"
+              >
+                {navigateError}
+              </p>
+            )}
+
           </div>
         </div>
 
@@ -912,7 +1067,7 @@ export default function MapStylesWidget({
 
           <div
             ref={styleStripRef}
-            className="flex gap-2 overflow-x-auto scroll-smooth p-3 prism-scrollbar"
+            className="flex gap-1.5 sm:gap-2 overflow-x-auto scroll-smooth p-2 sm:p-3 prism-scrollbar"
             role="listbox"
             aria-label="Map styles"
             style={{
@@ -930,7 +1085,7 @@ export default function MapStylesWidget({
                   aria-selected={active}
                   data-style-id={entry.id}
                   onClick={() => setSelectedId(entry.id)}
-                  className="flex-shrink-0 w-[min(148px,38vw)] text-left rounded-xl transition-all focus:outline-none focus-visible:ring-2"
+                  className="flex-shrink-0 w-[min(128px,40vw)] sm:w-[min(148px,34vw)] text-left rounded-xl transition-all focus:outline-none focus-visible:ring-2"
                   style={{
                     border: `2px solid ${active ? accentColor : 'var(--border-subtle)'}`,
                     background: active ? `${accentColor}14` : 'var(--bg-panel)',

@@ -4,6 +4,7 @@ import {
   MAP_STYLE_BUILDING_3D_MIN_ZOOM,
 } from '@/lib/mapStyles/config';
 import { applyDynamic3dBuildingPaints } from '@/lib/mapStyles/dynamic3dBuildingPaints';
+import { ensureDynamic3dRouteBelowBuildings } from '@/lib/mapStyles/dynamic3dRouteNavigate';
 import { reapplyLight3dTimeOfDay } from '@/lib/mapStyles/timeOfDay';
 import { syncRoadLabelsForPitch } from '@/lib/mapStyles/pitchedRoadLabels';
 import light3dBuildingsSpec from '@/public/styles/light-3d-buildings.json';
@@ -114,34 +115,77 @@ function removeJsonBuildingLayers(map: Map) {
   }
 }
 
-function isZoomHeightExpression(value: unknown): boolean {
+function isZoomInterpolated(value: unknown): boolean {
   return (
     Array.isArray(value) &&
     value[0] === 'interpolate' &&
+    value[1] &&
+    typeof value[1] === 'object' &&
+    Array.isArray(value[1]) &&
+    value[1][0] === 'linear' &&
     Array.isArray(value[2]) &&
     value[2][0] === 'zoom'
   );
 }
 
-function scaleExtrusionWithZoom(
-  map: Map,
-  layerId: string,
-  property: 'fill-extrusion-height' | 'fill-extrusion-base',
-) {
-  const raw = map.getPaintProperty(layerId, property);
-  if (raw == null || isZoomHeightExpression(raw)) return;
+function extrusionFullStop(value: unknown): ExpressionSpecification {
+  if (isZoomInterpolated(value)) {
+    const stops = value as unknown[];
+    return (stops[stops.length - 1] as ExpressionSpecification) ?? (['literal', 0] as ExpressionSpecification);
+  }
+  return (value ?? ['coalesce', ['get', 'height'], 6]) as ExpressionSpecification;
+}
 
-  const full = raw as ExpressionSpecification;
+/** Zoom-based massing — skip if already zoom-ramped (re-apply must not nest interpolates). */
+function enhanceDynamic3dExtrusionLayer(map: Map, layerId: string) {
+  try {
+    const height = map.getPaintProperty(layerId, 'fill-extrusion-height');
+    if (!isZoomInterpolated(height)) {
+      const fullHeight = extrusionFullStop(height);
+      const minZoomHeight =
+        typeof fullHeight === 'number' ? fullHeight * DYNAMIC_3D_ZOOM_HEIGHT_FLOOR : 0;
 
-  map.setPaintProperty(layerId, property, [
-    'interpolate',
-    ['linear'],
-    ['zoom'],
-    MAP_STYLE_BUILDING_3D_MIN_ZOOM,
-    ['*', DYNAMIC_3D_ZOOM_HEIGHT_FLOOR, full],
-    DYNAMIC_3D_EXTRUSION_FULL_ZOOM,
-    full,
-  ] as ExpressionSpecification);
+      map.setPaintProperty(
+        layerId,
+        'fill-extrusion-height',
+        [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          MAP_STYLE_BUILDING_3D_MIN_ZOOM,
+          minZoomHeight,
+          DYNAMIC_3D_EXTRUSION_FULL_ZOOM,
+          fullHeight,
+        ] as unknown as ExpressionSpecification,
+      );
+    }
+
+    const base = map.getPaintProperty(layerId, 'fill-extrusion-base');
+    if (base != null && !isZoomInterpolated(base)) {
+      const fullBase = extrusionFullStop(base);
+      map.setPaintProperty(layerId, 'fill-extrusion-base', [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        MAP_STYLE_BUILDING_3D_MIN_ZOOM,
+        0,
+        DYNAMIC_3D_EXTRUSION_FULL_ZOOM,
+        fullBase,
+      ] as ExpressionSpecification);
+    }
+
+    map.setPaintProperty(layerId, 'fill-extrusion-opacity', [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      MAP_STYLE_BUILDING_3D_MIN_ZOOM,
+      0.72,
+      DYNAMIC_3D_EXTRUSION_FULL_ZOOM,
+      1,
+    ]);
+  } catch {
+    /* invalid mid-style — JSON paints remain */
+  }
 }
 
 function enhanceDynamic3dBuildingZoom(map: Map) {
@@ -158,20 +202,11 @@ function enhanceDynamic3dBuildingZoom(map: Map) {
       continue;
     }
     try {
+      map.setLayoutProperty(id, 'visibility', 'visible');
       map.setLayerZoomRange(id, MAP_STYLE_BUILDING_3D_MIN_ZOOM, 24);
-      scaleExtrusionWithZoom(map, id, 'fill-extrusion-height');
-      scaleExtrusionWithZoom(map, id, 'fill-extrusion-base');
-      map.setPaintProperty(id, 'fill-extrusion-opacity', [
-        'interpolate',
-        ['linear'],
-        ['zoom'],
-        MAP_STYLE_BUILDING_3D_MIN_ZOOM,
-        0.72,
-        DYNAMIC_3D_EXTRUSION_FULL_ZOOM,
-        1,
-      ]);
+      enhanceDynamic3dExtrusionLayer(map, id);
     } catch {
-      /* style updating */
+      /* style updating — keep JSON default paints so extrusions still render */
     }
   }
 }
@@ -199,6 +234,7 @@ export function hasLight3dRuntimeStack(map: Map): boolean {
  * Safe to call on every `style.load` when Light 3D is active (idempotent).
  */
 export function teardownLight3dBuildings(map: Map): void {
+  idleBuildingRefreshCleanup.get(map)?.();
   removeJsonBuildingLayers(map);
   for (const id of FLAT_BUILDING_LAYER_IDS) {
     if (!map.getLayer(id)) continue;
@@ -213,24 +249,59 @@ export function teardownLight3dBuildings(map: Map): void {
   }
 }
 
+function refreshDynamic3dBuildingPresentation(map: Map): void {
+  enhanceDynamic3dBuildingZoom(map);
+  applyDynamic3dBuildingPaints(map);
+  reapplyLight3dTimeOfDay(map);
+  ensureDynamic3dRouteBelowBuildings(map);
+}
+
+function hasDynamic3dBuildingStack(map: Map): boolean {
+  return (
+    hasLight3dRuntimeStack(map) &&
+    Boolean(map.getLayer('building-3d')) &&
+    Boolean(map.getLayer('building-roof'))
+  );
+}
+
+const idleBuildingRefreshCleanup = new WeakMap<Map, () => void>();
+
+function scheduleIdleBuildingRefresh(map: Map): void {
+  idleBuildingRefreshCleanup.get(map)?.();
+  let cancelled = false;
+  const onIdle = () => {
+    if (cancelled || !map.getLayer('building-3d')) return;
+    refreshDynamic3dBuildingPresentation(map);
+  };
+  map.once('idle', onIdle);
+  idleBuildingRefreshCleanup.set(map, () => {
+    cancelled = true;
+    map.off('idle', onIdle);
+    idleBuildingRefreshCleanup.delete(map);
+  });
+}
+
 export function applyLight3dBuildings(map: Map): boolean {
   if (!map.getSource('omv')) return false;
 
   try {
-    removeJsonBuildingLayers(map);
-    removeForeign3dBuildingLayers(map);
-    hideFlatBuildingFootprints(map);
+    const stackReady = hasDynamic3dBuildingStack(map);
 
-    const beforeId = findInsertBeforeLayerId(map);
-    addJsonBuildingLayers(map, beforeId);
-    enhanceDynamic3dBuildingZoom(map);
-    const paintBuildings = () => {
-      enhanceDynamic3dBuildingZoom(map);
-      applyDynamic3dBuildingPaints(map);
-    };
-    paintBuildings();
-    map.once('idle', paintBuildings);
-    reapplyLight3dTimeOfDay(map);
+    if (!stackReady) {
+      removeJsonBuildingLayers(map);
+      removeForeign3dBuildingLayers(map);
+      hideFlatBuildingFootprints(map);
+
+      const beforeId = findInsertBeforeLayerId(map);
+      addJsonBuildingLayers(map, beforeId);
+    } else {
+      hideFlatBuildingFootprints(map);
+    }
+
+    refreshDynamic3dBuildingPresentation(map);
+    if (!stackReady) {
+      scheduleIdleBuildingRefresh(map);
+    }
     return hasLight3dRuntimeStack(map) && Boolean(map.getLayer('building-3d'));
   } catch (e) {
     if (process.env.NODE_ENV === 'development') {
@@ -290,6 +361,7 @@ export function ensureLight3dBuildings(map: Map): void {
 
 export function cancelLight3dRetry(map: Map): void {
   stopLight3dRetry(map);
+  idleBuildingRefreshCleanup.get(map)?.();
 }
 
 export function isLight3dStyleId(styleId: string): boolean {

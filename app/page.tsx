@@ -39,6 +39,7 @@ import {
   ComparableSalesMap,
   MapillaryStreetViewShowcase,
   MapStylesWidget,
+  MapStylesTiltHint,
 } from '@/components/widgets';
 import TruckRoutePlannerApiPanel from '@/components/gallery/TruckRoutePlannerApiPanel';
 import MapStylesGetStylePanel from '@/components/gallery/MapStylesGetStylePanel';
@@ -767,7 +768,7 @@ function HomeContent() {
     );
   };
 
-  const renderGalleryWidgetStack = (frame: React.ReactNode) => (
+  const renderGalleryWidgetStack = (frame: React.ReactNode, afterFrame?: React.ReactNode) => (
     <div
       data-gallery-widget-unit
       className="flex flex-col items-stretch w-fit max-w-full box-border"
@@ -775,6 +776,7 @@ function HomeContent() {
       {renderGalleryTitleBlock()}
       <div ref={galleryFrameAlignRef} className="h-0 w-0" aria-hidden />
       {frame}
+      {afterFrame}
       {renderGalleryDimensionLabel()}
     </div>
   );
@@ -979,6 +981,7 @@ function HomeContent() {
             recordingMode={mapStylesFlyover.recordingMode}
             flyoverPlaying={mapStylesFlyover.flyoverPlaying}
             recordingFrame={mapStylesFlyover.recordingFrame}
+            onPlaybackActiveChange={mapStylesFlyover.setFlyoverPlaying}
           />
         );
       default:
@@ -1269,12 +1272,17 @@ function HomeContent() {
         </div>
 
         <div className="relative z-10 flex-1 min-h-0 overflow-auto">
-          <div className="relative flex w-full min-h-full justify-center items-start px-12 pb-12 pt-[124px] box-border">
+          <div className="relative flex w-full min-h-full justify-center items-start px-4 sm:px-8 xl:px-12 pb-8 sm:pb-12 pt-[104px] sm:pt-[124px] box-border">
             <div className="min-w-0 max-w-full">
               {isMapStylesDemo ? (
-                <div className="mx-auto flex w-full min-w-0 max-w-[1560px] flex-col gap-5 xl:flex-row xl:items-start xl:justify-center">
+                <div className="mx-auto flex w-full min-w-0 max-w-[1560px] flex-col gap-4 lg:gap-5 lg:flex-row lg:items-start lg:justify-center">
                   {renderGalleryWidgetStack(
-                    renderGalleryFramedWidget(renderWidget(), 'w-full min-w-0 xl:flex-1 xl:max-w-[1120px]'),
+                    renderGalleryFramedWidget(renderWidget(), 'flex-shrink-0 w-fit max-w-full'),
+                    <MapStylesTiltHint
+                      className="w-full max-w-[1120px] pr-0.5"
+                      darkMode={darkMode}
+                      hidden={mapStylesFlyover.recordingMode && mapStylesFlyover.flyoverPlaying}
+                    />,
                   )}
                   <MapStylesGetStylePanel
                     selection={mapStylesSelection}
@@ -1283,7 +1291,7 @@ function HomeContent() {
                     accentColor={accentColor}
                     borderRadius={borderRadius}
                     frameTopOffsetPx={galleryInfoPanelTabTop}
-                    className="w-full min-w-0 xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
+                    className="w-full min-w-0 lg:w-[min(400px,34vw)] lg:max-w-[400px] lg:flex-shrink-0 lg:sticky lg:top-20 lg:self-start"
                     flyover={{
                       mapRef: mapStylesFlyover.mapRef,
                       mapReady: mapStylesFlyover.mapReady,

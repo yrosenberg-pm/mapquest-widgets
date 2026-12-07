@@ -6,6 +6,7 @@ import type { Map as MaplibreMap } from 'maplibre-gl';
 import type { RefObject } from 'react';
 import { WidgetButton } from '@/components/widgets/WidgetShell';
 import { createFlyoverPlayer, type FlyoverPlaybackState } from '@/lib/mapStyles/flyovers/flyoverPlayback';
+import { getDynamic3dRouteNavigate } from '@/lib/mapStyles/dynamic3dNavigateRegistry';
 import { LAS_VEGAS_FLYOVER_SHOTS } from '@/lib/mapStyles/flyovers/lasVegasShots';
 import type { FlyoverShotDefinition } from '@/lib/mapStyles/flyovers/types';
 
@@ -65,11 +66,22 @@ export default function MapStylesFlyoverControls({
   const [motionNotice, setMotionNotice] = useState(false);
   const prefersReducedMotion = usePrefersReducedMotion();
   const shots = LAS_VEGAS_FLYOVER_SHOTS;
-  const playing = playbackState !== 'idle';
+  const [routeDriveActive, setRouteDriveActive] = useState(false);
+  const playing = playbackState !== 'idle' || routeDriveActive;
 
   useEffect(() => {
     onPlaybackActiveChange(playing);
   }, [playing, onPlaybackActiveChange]);
+
+  useEffect(() => {
+    const sync = () => {
+      const nav = getDynamic3dRouteNavigate();
+      setRouteDriveActive(nav?.getPhase() === 'driving');
+    };
+    sync();
+    const id = window.setInterval(sync, 350);
+    return () => window.clearInterval(id);
+  }, [mapGeneration]);
 
   const bindPlayer = useCallback(
     (map: MaplibreMap) => {
@@ -115,7 +127,30 @@ export default function MapStylesFlyoverControls({
 
   const stopShot = useCallback(() => {
     playerRef.current?.stop();
+    getDynamic3dRouteNavigate()?.stop();
+    setRouteDriveActive(false);
     setMotionNotice(false);
+  }, []);
+
+  const toggleRouteDrive = useCallback(() => {
+    const nav = getDynamic3dRouteNavigate();
+    if (!nav) return;
+    const phase = nav.getPhase();
+    if (phase === 'idle') {
+      playerRef.current?.stop();
+      void nav.start().then(() => setRouteDriveActive(nav.getPhase() !== 'idle'));
+      return;
+    }
+    if (phase === 'driving') {
+      nav.pause();
+      setRouteDriveActive(false);
+      return;
+    }
+    if (phase === 'paused') {
+      nav.resume();
+      setRouteDriveActive(true);
+      return;
+    }
   }, []);
 
   const playShot = useCallback(
@@ -127,6 +162,8 @@ export default function MapStylesFlyoverControls({
         return;
       }
       setMotionNotice(false);
+      getDynamic3dRouteNavigate()?.stop();
+      setRouteDriveActive(false);
       player.play(shot, { preloadTiles: recordingMode });
     },
     [ensurePlayer, prefersReducedMotion, recordingMode],
@@ -191,6 +228,11 @@ export default function MapStylesFlyoverControls({
         return;
       }
       const n = Number(e.key);
+      if (n === 7) {
+        e.preventDefault();
+        toggleRouteDrive();
+        return;
+      }
       if (n >= 1 && n <= shots.length) {
         e.preventDefault();
         toggleShot(shots[n - 1], n - 1);
@@ -198,7 +240,7 @@ export default function MapStylesFlyoverControls({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [toggleShot, shots, playing, stopShot]);
+  }, [toggleShot, toggleRouteDrive, shots, playing, stopShot]);
 
   const shellStyle = useMemo(
     () =>
@@ -283,6 +325,30 @@ export default function MapStylesFlyoverControls({
       )}
 
       <div className="grid grid-cols-2 gap-2 mb-3">
+        <WidgetButton
+          type="button"
+          variant={routeDriveActive ? 'primary' : 'secondary'}
+          size="sm"
+          title="I-15 Las Vegas Strip demo drive on Dynamic 3D or Graphite (shortcut 7)"
+          onClick={() => {
+            const nav = getDynamic3dRouteNavigate();
+            if (!nav) return;
+            if (routeDriveActive || nav.getPhase() === 'driving' || nav.getPhase() === 'paused') {
+              stopShot();
+            } else {
+              toggleRouteDrive();
+            }
+          }}
+          disabled={!mapReady || !getDynamic3dRouteNavigate()}
+          className="!justify-start w-full text-left col-span-2"
+          aria-pressed={routeDriveActive}
+        >
+          <span className="opacity-70 tabular-nums">7.</span>
+          <span className="ml-1.5 truncate">
+            {routeDriveActive ? 'Route drive · Playing · Stop' : 'Route drive'}
+          </span>
+        </WidgetButton>
+
         {shots.map((shot, i) => {
           const isActive = activeShotId === shot.id && playing;
           const isPaused = pausedShotId === shot.id && !playing;
@@ -327,7 +393,7 @@ export default function MapStylesFlyoverControls({
       {recordingMode && !playing && (
         <p className="text-xs mt-3 leading-snug flex items-start gap-1.5" style={{ color: 'var(--text-muted)' }}>
           <Clapperboard className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden />
-          UI hides during playback. Keys <span className="font-mono">1–6</span> start a shot.
+          UI hides during playback. Keys <span className="font-mono">1–7</span> start a shot.
         </p>
       )}
     </div>
