@@ -55,7 +55,7 @@ export type MapStyleLoadTarget = string | StyleSpecification;
 /** Stable key so raster StyleSpecs compare correctly when switching layers. */
 export function mapStyleEntryKey(entry: MapStyleConfigEntry): string {
   const ref = entry.styleRef;
-  if (ref.kind === 'hosted') return `hosted:${ref.theme}`;
+  if (ref.kind === 'hosted') return `hosted:${ref.theme}:${entry.id}`;
   if (ref.kind === 'raster') return `raster:${ref.tileType}`;
   return `file:${ref.fileName}`;
 }

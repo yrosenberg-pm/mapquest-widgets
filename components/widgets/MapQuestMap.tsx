@@ -15,6 +15,13 @@ import {
   trimPolylineByFraction,
   type LatLngTuple,
 } from '@/lib/maplibre/geo';
+import {
+  clearMapAnchoredMarkers,
+  MQ_MAP_PIN_LAYER_ID,
+  MAP_ANCHORED_WAYPOINT_ICON_PX,
+  syncMapAnchoredMarkers,
+  type MapAnchoredMarkerInput,
+} from '@/lib/maplibre/mapAnchoredMarkers';
 import { injectMapQuestMapStyles } from '@/lib/maplibre/injectedStyles';
 import { moveLayerToTop, removeLayersAndSource, setGeoJsonSource } from '@/lib/maplibre/layers';
 import {
@@ -56,6 +63,7 @@ import {
   Marker,
   NavigationControl,
   type ControlPosition,
+  type MapLayerMouseEvent,
   type MapMouseEvent,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -323,7 +331,7 @@ interface MapQuestMapProps {
     maxZoom?: number;
     padding?: number;
     durationMs?: number;
-    fitKey?: number;
+    fitKey?: number | string;
   };
   zoomToLocation?: { lat: number; lng: number; zoom?: number; key?: number | string };
   showTraffic?: boolean;
@@ -341,6 +349,13 @@ interface MapQuestMapProps {
   routeRevealDurationMs?: number;
   onRouteRevealComplete?: () => void;
   suppressRouteAutoFit?: boolean;
+  /**
+   * When false, `center` / `zoom` apply only when the map is created; use `fitBounds` or `flyToView` to
+   * move the camera afterward so pan/zoom is not reset on parent re-renders.
+   */
+  followPropView?: boolean;
+  /** Symbol-layer pins (stay fixed to the basemap when zooming; use for tour/planner widgets). */
+  mapAnchoredMarkers?: boolean;
   flyToView?: { lat: number; lng: number; zoom: number; durationMs?: number; key?: number | string };
   lockBasemap?: 'road';
   /** Hide the on-map MapQuest logo + Terms (use when footer branding is shown instead). */
@@ -536,6 +551,7 @@ function addHtmlMarker(
     anchor: 'top-left',
     offset: [-iconAnchor[0], -iconAnchor[1]],
     draggable,
+    subpixelPositioning: true,
   })
     .setLngLat([lng, lat])
     .addTo(map);
@@ -592,6 +608,8 @@ export default function MapQuestMap({
   routeRevealDurationMs = 1450,
   onRouteRevealComplete,
   suppressRouteAutoFit = false,
+  followPropView = true,
+  mapAnchoredMarkers = false,
   flyToView,
   lockBasemap,
   hideMapAttribution = false,
@@ -616,6 +634,9 @@ export default function MapQuestMap({
   const driverMarkerRef = useRef<Marker | null>(null);
   const truckMarkersRef = useRef<Marker[]>([]);
   const polygonAutoFitKeyRef = useRef<string>('');
+  const userAdjustedViewRef = useRef(false);
+  const lastAppliedFitKeyRef = useRef<string | number | null>(null);
+  const anchoredMarkerHandlersRef = useRef(new Map<string, MapMarker>());
   const onRightClickRef = useRef(onRightClick);
   onRightClickRef.current = onRightClick;
   const onMapDropRef = useRef(onMapDrop);
@@ -822,6 +843,15 @@ export default function MapQuestMap({
     }
 
     mapRef.current = map;
+    userAdjustedViewRef.current = false;
+
+    const markUserAdjustedView = (e: { originalEvent?: Event }) => {
+      if (e.originalEvent) userAdjustedViewRef.current = true;
+    };
+    map.on('dragstart', markUserAdjustedView);
+    map.on('zoomstart', markUserAdjustedView);
+    map.on('rotatestart', markUserAdjustedView);
+    map.on('pitchstart', markUserAdjustedView);
 
     const handleReady = () => {
       if (!isMounted) return;
@@ -860,6 +890,10 @@ export default function MapQuestMap({
       driverMarkerRef.current?.remove();
       driverMarkerRef.current = null;
       detachTrackpadPitch();
+      map.off('dragstart', markUserAdjustedView);
+      map.off('zoomstart', markUserAdjustedView);
+      map.off('rotatestart', markUserAdjustedView);
+      map.off('pitchstart', markUserAdjustedView);
       try {
         map.remove();
       } catch {
@@ -1003,23 +1037,55 @@ export default function MapQuestMap({
   }, [flyToView?.lat, flyToView?.lng, flyToView?.zoom, flyToView?.durationMs, flyToView?.key, mapReady]);
 
   useEffect(() => {
+    if (!followPropView) return;
     if (!mapRef.current || !mapReady) return;
     if (!center || !Number.isFinite(center.lat) || !Number.isFinite(center.lng)) return;
     if (fitBounds) return;
     if (transitSegments && transitSegments.length > 0) return;
     if (flyToView) return;
     if (safePolygons.length > 0) return;
+    if (userAdjustedViewRef.current) return;
     mapRef.current.jumpTo({ center: [center.lng, center.lat], zoom });
-  }, [center?.lat, center?.lng, zoom, mapReady, fitBounds, transitSegments, flyToView, safePolygons.length]);
+  }, [
+    followPropView,
+    center?.lat,
+    center?.lng,
+    zoom,
+    mapReady,
+    fitBounds,
+    transitSegments,
+    flyToView,
+    safePolygons.length,
+  ]);
 
   useEffect(() => {
-    if (!mapRef.current || !mapReady || !fitBounds) return;
+    if (!mapRef.current || !mapReady) return;
+    if (!fitBounds) {
+      lastAppliedFitKeyRef.current = null;
+      return;
+    }
+    const key =
+      fitBounds.fitKey ??
+      `${fitBounds.north}|${fitBounds.south}|${fitBounds.east}|${fitBounds.west}|${fitBounds.maxZoom ?? ''}`;
+    if (lastAppliedFitKeyRef.current === key) return;
+    lastAppliedFitKeyRef.current = key;
     safeFitBounds(mapRef.current, latLngBoundsToMapLibre(fitBounds), {
       padding: fitBounds.padding ?? 50,
       maxZoom: fitBounds.maxZoom,
       duration: fitBounds.durationMs ?? 1000,
     });
-  }, [fitBounds, fitBounds?.fitKey, mapReady]);
+  }, [
+    mapReady,
+    fitBounds,
+    fitBounds?.fitKey,
+    fitBounds?.north,
+    fitBounds?.south,
+    fitBounds?.east,
+    fitBounds?.west,
+    fitBounds?.maxZoom,
+    fitBounds?.padding,
+    fitBounds?.durationMs,
+  ]);
 
   useEffect(() => {
     if (!mapRef.current || !mapReady || !zoomToLocation) return;
@@ -1059,6 +1125,56 @@ export default function MapQuestMap({
       map.off('dragstart', dismissClusterTooltip);
     };
   }, [mapReady]);
+
+  useEffect(() => {
+    if (!mapRef.current || !mapReady || !mapAnchoredMarkers) return;
+    const map = mapRef.current;
+
+    const onLayerClick = (e: MapLayerMouseEvent) => {
+      const key = e.features?.[0]?.properties?.mqKey;
+      if (typeof key !== 'string') return;
+      e.originalEvent.stopPropagation();
+      anchoredMarkerHandlersRef.current.get(key)?.onClick?.();
+    };
+
+    const onLayerContextMenu = (e: MapLayerMouseEvent) => {
+      const key = e.features?.[0]?.properties?.mqKey;
+      if (typeof key !== 'string') return;
+      const handler = anchoredMarkerHandlersRef.current.get(key)?.onContextMenu;
+      if (!handler) return;
+      e.preventDefault();
+      e.originalEvent.stopPropagation();
+      const coords = e.features?.[0]?.geometry;
+      const lngLat =
+        coords && coords.type === 'Point' && Array.isArray(coords.coordinates)
+          ? { lng: coords.coordinates[0] as number, lat: coords.coordinates[1] as number }
+          : { lat: e.lngLat.lat, lng: e.lngLat.lng };
+      handler(lngLat.lat, lngLat.lng, {
+        clientX: e.originalEvent.clientX,
+        clientY: e.originalEvent.clientY,
+      });
+    };
+
+    const onEnter = () => {
+      map.getCanvas().style.cursor = 'pointer';
+    };
+    const onLeave = () => {
+      map.getCanvas().style.cursor = '';
+    };
+
+    map.on('click', MQ_MAP_PIN_LAYER_ID, onLayerClick);
+    map.on('contextmenu', MQ_MAP_PIN_LAYER_ID, onLayerContextMenu);
+    map.on('mouseenter', MQ_MAP_PIN_LAYER_ID, onEnter);
+    map.on('mouseleave', MQ_MAP_PIN_LAYER_ID, onLeave);
+
+    return () => {
+      map.off('click', MQ_MAP_PIN_LAYER_ID, onLayerClick);
+      map.off('contextmenu', MQ_MAP_PIN_LAYER_ID, onLayerContextMenu);
+      map.off('mouseenter', MQ_MAP_PIN_LAYER_ID, onEnter);
+      map.off('mouseleave', MQ_MAP_PIN_LAYER_ID, onLeave);
+      map.getCanvas().style.cursor = '';
+    };
+  }, [mapReady, mapAnchoredMarkers]);
 
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
@@ -1237,6 +1353,51 @@ export default function MapQuestMap({
     }
   };
 
+    if (mapAnchoredMarkers && !clusterMarkers) {
+      clearMarkers(htmlMarkersRef.current);
+      htmlMarkersRef.current = [];
+
+      const handlers = new Map<string, MapMarker>();
+      const inputs: MapAnchoredMarkerInput[] = [];
+      for (const marker of sortedMarkers) {
+        if (
+          marker.lat == null ||
+          marker.lng == null ||
+          !Number.isFinite(marker.lat) ||
+          !Number.isFinite(marker.lng) ||
+          !marker.iconUrl
+        ) {
+          continue;
+        }
+        const key = markerStableKey(marker);
+        handlers.set(key, marker);
+        const displayPx = marker.iconSize?.[0] ?? MAP_ANCHORED_WAYPOINT_ICON_PX;
+        inputs.push({
+          key,
+          lat: marker.lat,
+          lng: marker.lng,
+          iconUrl: marker.iconUrl,
+          iconOpacity: marker.iconOpacity,
+          sortKey: marker.zIndexOffset,
+          iconScale: displayPx / MAP_ANCHORED_WAYPOINT_ICON_PX,
+        });
+      }
+      anchoredMarkerHandlersRef.current = handlers;
+
+      let cancelled = false;
+      void syncMapAnchoredMarkers(map, inputs).catch(() => {
+        /* style may still be loading */
+      });
+
+      return () => {
+        cancelled = true;
+        void cancelled;
+        clearMapAnchoredMarkers(map);
+      };
+    }
+
+    clearMapAnchoredMarkers(map);
+
     if (!clusterMarkers) {
       const byKey = new Map<string, MapMarker>();
       for (const marker of renderMarkers) {
@@ -1304,7 +1465,16 @@ export default function MapQuestMap({
       htmlMarkersRef.current.push(m);
     }
 
-  }, [safeMarkers, accentColor, mapReady, basemapEpoch, clusterMarkers, clusterRadiusPx, clusterMarkers ? viewRevision : 0]);
+  }, [
+    safeMarkers,
+    accentColor,
+    mapReady,
+    basemapEpoch,
+    clusterMarkers,
+    clusterRadiusPx,
+    mapAnchoredMarkers,
+    clusterMarkers ? viewRevision : 0,
+  ]);
 
   useEffect(() => {
     if (!mapRef.current || !mapReady || !clusterMarkers) return;
@@ -1772,7 +1942,7 @@ export default function MapQuestMap({
             );
           }
 
-          if (highlightedSegment === null && !fitBounds) {
+          if (highlightedSegment === null && !fitBounds && !suppressRouteAutoFit) {
             safeFitBounds(map, coordsToBounds(latLngs), { padding: 50 });
           }
         }
@@ -1801,6 +1971,7 @@ export default function MapQuestMap({
     routePolyline,
     routeSegments,
     flowRibbonEnabled,
+    suppressRouteAutoFit,
   ]);
 
   useEffect(() => {

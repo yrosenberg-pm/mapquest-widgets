@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Layers } from 'lucide-react';
 import type { MapStyleConfigEntry } from '@/lib/mapStyles/config';
 import { mapQuestMapsReady } from '@/lib/mapquestResourceProxy';
+import { applyMapStyleBuildingPass } from '@/lib/mapStyles/buildingExtrusion';
 import { createMapQuestTransformRequest, resolveStyleLoadTarget } from '@/lib/mapStyles/styleLoader';
+import { MAP_WIDGET_CANVAS_CONTEXT } from '@/lib/maplibre/mapCanvasContext';
 import { registerMaplibreWorker } from '@/lib/maplibre/registerWorker';
 import { Map as MaplibreMap } from 'maplibre-gl';
 
@@ -62,9 +64,16 @@ export default function MapStylePickerThumbnail({ entry, apiKey = '', active, ac
       touchZoomRotate: false,
       keyboard: false,
       transformRequest: createMapQuestTransformRequest(apiKey),
+      canvasContextAttributes: MAP_WIDGET_CANVAS_CONTEXT,
     });
 
     mapRef.current = map;
+
+    const onStyleLoad = () => {
+      if (disposed) return;
+      applyMapStyleBuildingPass(map, entry);
+    };
+    map.on('style.load', onStyleLoad);
 
     const onError = () => {
       if (!disposed) setFailed(true);
@@ -94,6 +103,7 @@ export default function MapStylePickerThumbnail({ entry, apiKey = '', active, ac
 
     return () => {
       disposed = true;
+      map.off('style.load', onStyleLoad);
       map.off('error', onError);
       map.off('idle', onIdle);
       try {

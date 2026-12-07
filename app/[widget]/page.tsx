@@ -413,11 +413,17 @@ export default function WidgetPage() {
   const isMapStylesRoute = widgetId === 'map-styles';
   const mapStylesShellDark = isMapStylesRoute && isMapStyleBasemapDark(mapStylesSelection);
 
+  const skipWidgetScaleTransform =
+    widgetId === 'listing-tour' || widgetId === 'multi-stop-planner';
+
   const measureBoxStyle = {
     position: 'absolute' as const,
     top: 0,
     left: '50%',
-    transform: widgetScale < 1 ? `translateX(-50%) scale(${widgetScale})` : 'translateX(-50%)',
+    transform:
+      widgetScale < 1 && !skipWidgetScaleTransform
+        ? `translateX(-50%) scale(${widgetScale})`
+        : 'translateX(-50%)',
     transformOrigin: 'top center',
     transition: 'transform 180ms ease',
     width: isStreetViewRoute ? '100%' : 'fit-content',

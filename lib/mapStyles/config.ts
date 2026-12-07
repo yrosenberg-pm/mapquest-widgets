@@ -54,6 +54,20 @@ export const MAP_STYLE_ENTRIES: MapStyleConfigEntry[] = [
     showcase: MAP_STYLE_SHOWCASE,
   },
   {
+    id: 'light-3d',
+    name: 'Light 3D',
+    description: 'MapQuest Light with realistic sunlit 3D buildings',
+    basemapTone: 'light',
+    styleRef: { kind: 'hosted', theme: 'light' },
+    showcase: {
+      lng: -87.6298,
+      lat: 41.8819,
+      zoom: 15.8,
+      pitch: 55,
+      bearing: 24,
+    },
+  },
+  {
     id: 'dark',
     name: 'Dark',
     description: 'Default dark vector basemap',

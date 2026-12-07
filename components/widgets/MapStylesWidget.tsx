@@ -23,7 +23,7 @@ import {
   MAP_STYLE_ENTRIES,
   type MapStyleConfigEntry,
 } from '@/lib/mapStyles/config';
-import { enhanceBuildingExtrusionVisibility } from '@/lib/mapStyles/buildingExtrusion';
+import { applyMapStyleBuildingPass } from '@/lib/mapStyles/buildingExtrusion';
 import { mapQuestMapsReady } from '@/lib/mapquestResourceProxy';
 import {
   auditStyleJson,
@@ -36,6 +36,7 @@ import {
 import { syncMapBasemapChrome } from '@/lib/maplibre/attribution';
 import { injectMapQuestMapStyles } from '@/lib/maplibre/injectedStyles';
 import { registerMaplibreWorker } from '@/lib/maplibre/registerWorker';
+import { MAP_WIDGET_CANVAS_CONTEXT } from '@/lib/maplibre/mapCanvasContext';
 import { attachTrackpadPitchScroll } from '@/lib/maplibre/trackpadPitch';
 import { geocode } from '@/lib/mapquest';
 import type { DemoMapProps } from '@/lib/demo/mapDefaults';
@@ -185,9 +186,7 @@ export default function MapStylesWidget({
     ) => {
       setStyleLoading(false);
       syncMapBasemapChrome(map, entry, { visible: showBrandingRef.current });
-      if (entry.styleRef.kind !== 'raster') {
-        enhanceBuildingExtrusionVisibility(map);
-      }
+      applyMapStyleBuildingPass(map, entry);
       enableMapInteractions(map);
       map.resize();
       if (entry.styleRef.kind === 'file' && typeof styleTarget === 'string') {
@@ -271,6 +270,7 @@ export default function MapStylesWidget({
       rollEnabled: false,
       maxPitch: 85,
       transformRequest: createMapQuestTransformRequest(apiKey),
+      canvasContextAttributes: MAP_WIDGET_CANVAS_CONTEXT,
     });
 
     map.setMaxPitch(85);
@@ -280,9 +280,7 @@ export default function MapStylesWidget({
       const entry = getMapStyleEntry(pendingStyleIdRef.current) ?? MAP_STYLE_ENTRIES[0];
       syncMapBasemapChrome(map, entry, { visible: showBrandingRef.current });
       enableMapInteractions(map);
-      if (initial.styleRef.kind !== 'raster') {
-        enhanceBuildingExtrusionVisibility(map);
-      }
+      applyMapStyleBuildingPass(map, entry);
     };
     map.on('style.load', onStyleLoad);
 
@@ -306,9 +304,7 @@ export default function MapStylesWidget({
     const onLoad = () => {
       if (disposed) return;
       syncMapBasemapChrome(map, initial, { visible: showBrandingRef.current });
-      if (initial.styleRef.kind !== 'raster') {
-        enhanceBuildingExtrusionVisibility(map);
-      }
+      applyMapStyleBuildingPass(map, initial);
       enableMapInteractions(map);
       setStyleLoading(false);
       setStyleError(null);

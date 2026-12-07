@@ -8,16 +8,20 @@ import {
   reverseGeocode,
   searchPlaces,
 } from '@/lib/mapquest';
-import { buildOfficialTrafficSegmentsFromDirectionsResult } from '@/lib/mapquestTrafficFlow';
-import type { TrafficRouteSegment } from '@/lib/truckRouteTrafficSegments';
 import { accentShadesForDays, waypointIconDataUri } from '@/lib/mapMarkerIcons';
 import AddressAutocomplete from '../AddressAutocomplete';
 import MapQuestMap from './MapQuestMap';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import WidgetHeader from './WidgetHeader';
 import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
-import { isStopInDemoRegion } from '@/lib/demo/demoRegionBounds';
 import { LISTING_TOUR_DEMO_DAY_SEEDS } from '@/lib/demo/listingTourDemoDays';
+import {
+  LISTING_TOUR_DEMO_REGION_ID,
+  isRoutableListingTourCoord,
+  lockListingTourStop,
+  resolveListingTourDemoSeed,
+} from '@/lib/demo/listingTourDemoLocks';
+import { getMultiStopDirectionsViaHere } from '@/lib/hereMultiStopDirections';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
 import {
   Plus,
@@ -102,7 +106,8 @@ interface RouteResult {
   totalFuelUsed?: number;
   shapePoints?: { lat: number; lng: number }[];
   legIndexes?: number[];
-  trafficSegments?: TrafficRouteSegment[];
+  /** Legs returned by MapQuest/HERE for this ordered stop list. */
+  apiLegCount?: number;
 }
 
 function buildTourLegInfos(
@@ -138,23 +143,31 @@ async function fetchRouteForTourStops(
   avoidTolls?: boolean,
 ): Promise<RouteResult | null> {
   const locations = validStops.map((s) => ({ lat: s.lat!, lng: s.lng! }));
-  const directions = await getMultiStopDirections(locations, routeType, departureTime, {
+  const expectedLegs = Math.max(0, locations.length - 1);
+
+  let directions = await getMultiStopDirections(locations, routeType, departureTime, {
     avoidTolls,
   });
+
+  const apiLegCount = directions?.legs?.length ?? 0;
+  const shapeOk = (directions?.shapePoints?.length ?? 0) >= 2;
+  if (!directions || !shapeOk || apiLegCount !== expectedLegs) {
+    const viaHere = await getMultiStopDirectionsViaHere(locations, departureTime);
+    if (viaHere) {
+      directions = {
+        distance: viaHere.distance,
+        time: viaHere.time,
+        legs: viaHere.legs,
+        steps: [],
+        shapePoints: viaHere.shapePoints,
+      };
+    }
+  }
+
   if (!directions) return null;
 
-  let legs = buildTourLegInfos(validStops, directions.legs || []);
-  if (legs.length === 0 && validStops.length >= 2) {
-    legs = [
-      {
-        from: validStops[0].address,
-        to: validStops[validStops.length - 1].address,
-        distance: directions.distance,
-        time: directions.time,
-        fuelUsed: directions.fuelUsed,
-      },
-    ];
-  }
+  const resolvedLegCount = directions.legs?.length ?? 0;
+  const legs = buildTourLegInfos(validStops, directions.legs || []);
 
   const anyLegFuel = legs.some((l) => l.fuelUsed != null && Number.isFinite(l.fuelUsed));
   const totalFuelUsed =
@@ -164,15 +177,6 @@ async function fetchRouteForTourStops(
         ? legs.reduce((sum, l) => sum + (l.fuelUsed ?? 0), 0)
         : undefined;
 
-  const trafficSegments = buildOfficialTrafficSegmentsFromDirectionsResult({
-    shapePoints: directions.shapePoints,
-    maneuverIndexes: directions.maneuverIndexes,
-    legIndexes: directions.legIndexes,
-    legs: directions.legs,
-    timeSeconds: directions.timeSeconds,
-    realTimeSeconds: directions.realTimeSeconds,
-  });
-
   return {
     totalDistance: directions.distance,
     totalTime: directions.time,
@@ -180,7 +184,7 @@ async function fetchRouteForTourStops(
     totalFuelUsed,
     shapePoints: directions.shapePoints,
     legIndexes: directions.legIndexes,
-    trafficSegments,
+    apiLegCount: resolvedLegCount,
   };
 }
 
@@ -204,26 +208,8 @@ interface ListingTourPlannerProps extends DemoMapProps {
   demoRegionId?: string;
 }
 
-const LISTING_TOUR_DEMO_REGION_ID = 'los-angeles';
-
-/** Lock demo addresses to verified seed coords so geocode cannot drift pins offshore. */
-const DEMO_COORD_BY_ADDRESS = new Map(
-  LISTING_TOUR_DEMO_DAY_SEEDS.flatMap((d) => d.stops).map((s) => [s.address.trim().toLowerCase(), s]),
-);
-
-function coordsLookSwapped(lat: number, lng: number): boolean {
-  return Math.abs(lat) > 70 && Math.abs(lng) <= 55;
-}
-
-function isUsableTourCoord(lat: number, lng: number, regionId: string): boolean {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-  if (coordsLookSwapped(lat, lng)) return false;
-  if (regionId === LISTING_TOUR_DEMO_REGION_ID && lng > -110) return false;
-  return isStopInDemoRegion(lat, lng, regionId);
-}
-
-const LISTING_TOUR_MAP_MARKER_SIZE: [number, number] = [32, 32];
-const LISTING_TOUR_MAP_MARKER_ANCHOR: [number, number] = [16, 16];
+const LISTING_TOUR_MAP_MARKER_SIZE: [number, number] = [66, 66];
+const LISTING_TOUR_MAP_MARKER_ANCHOR: [number, number] = [33, 33];
 
 
 function createId(prefix: string): string {
@@ -434,7 +420,10 @@ export default function ListingTourPlanner({
 
   const activeDay = days[activeDayIndex];
   const activeDayId = activeDay?.id ?? '';
-  const stops = activeDay?.stops ?? [];
+  const stops = useMemo(
+    () => (activeDay?.stops ?? []).map((s) => lockListingTourStop(s)),
+    [activeDay?.stops],
+  );
   const routeResult = routeByDayId[activeDayId] ?? null;
   const originalRoute = originalRouteByDayId[activeDayId] ?? null;
 
@@ -901,7 +890,9 @@ export default function ListingTourPlanner({
         label: '',
         date: dates[i] ?? fri,
         departureTime: '09:00',
-        stops: daySeed.stops.map((seed) => demoGeocodedStop(seed.address, seed.lat, seed.lng)),
+        stops: daySeed.stops.map((seed) =>
+          lockListingTourStop(demoGeocodedStop(seed.address, seed.lat, seed.lng)),
+        ),
       })),
     );
     setActiveDayIndex(0);
@@ -930,6 +921,30 @@ export default function ListingTourPlanner({
     addDemoTourStops();
   }, [galleryAutoLoadDemo, galleryDemoResetKey, addDemoTourStops, demoRegionId]);
 
+  /** Drop legacy offshore / stale geocodes when gallery demo reloads. */
+  useEffect(() => {
+    if (!galleryAutoLoadDemo) return;
+    setDays((prev) => {
+      let changed = false;
+      const next = prev.map((d) => ({
+        ...d,
+        stops: d.stops.map((s) => {
+          const n = lockListingTourStop(s);
+          if (
+            n.lat !== s.lat ||
+            n.lng !== s.lng ||
+            n.geocoded !== s.geocoded ||
+            n.address !== s.address
+          ) {
+            changed = true;
+          }
+          return n;
+        }),
+      }));
+      return changed ? next : prev;
+    });
+  }, [galleryAutoLoadDemo, galleryDemoResetKey, demoRegionId]);
+
   const parseTimeToMinutes = (t: string): number | null => {
     const parts = t.split(':').map(Number);
     if (parts.length < 2) return null;
@@ -956,25 +971,29 @@ export default function ListingTourPlanner({
       tourStart: Date,
       tourDateIso: string
     ) => {
-      const geocoded = stopsToCalc.filter((s) => s.lat !== undefined && s.lng !== undefined);
+      const geocoded = stopsToCalc.filter(
+        (s) =>
+          s.lat != null &&
+          s.lng != null &&
+          isRoutableListingTourCoord(s.lat, s.lng, demoRegionId),
+      );
       if (geocoded.length < 1) {
-        patchDay(dayIdForPatch, (d) =>
-          d.id !== dayIdForPatch
-            ? d
-            : {
-                ...d,
-                stops: stopsToCalc.map((s) => ({
-                  ...s,
-                  eta: undefined,
-                  arrivalTime: undefined,
-                  departureAt: undefined,
-                  showingStatus: undefined,
-                  buffer: undefined,
-                  waitTime: undefined,
-                  lateBy: undefined,
-                })),
-              }
-        );
+        patchDay(dayIdForPatch, (d) => {
+          if (d.id !== dayIdForPatch) return d;
+          return {
+            ...d,
+            stops: d.stops.map((s) => ({
+              ...s,
+              eta: undefined,
+              arrivalTime: undefined,
+              departureAt: undefined,
+              showingStatus: undefined,
+              buffer: undefined,
+              waitTime: undefined,
+              lateBy: undefined,
+            })),
+          };
+        });
         return;
       }
 
@@ -1040,44 +1059,48 @@ export default function ListingTourPlanner({
         });
       }
 
-      const merged = stopsToCalc.map((s) => {
-        const computed = computedById.get(s.id);
-        if (!computed) {
-          return {
-            ...s,
-            eta: undefined,
-            arrivalTime: undefined,
-            departureAt: undefined,
-            showingStatus: undefined,
-            buffer: undefined,
-            waitTime: undefined,
-            lateBy: undefined,
-          };
-        }
-        return { ...s, ...computed };
+      patchDay(dayIdForPatch, (d) => {
+        if (d.id !== dayIdForPatch) return d;
+        return {
+          ...d,
+          stops: d.stops.map((s) => {
+            const computed = computedById.get(s.id);
+            if (!computed) {
+              return {
+                ...s,
+                eta: undefined,
+                arrivalTime: undefined,
+                departureAt: undefined,
+                showingStatus: undefined,
+                buffer: undefined,
+                waitTime: undefined,
+                lateBy: undefined,
+              };
+            }
+            return { ...s, ...computed };
+          }),
+        };
       });
-
-      patchDay(dayIdForPatch, (d) => (d.id === dayIdForPatch ? { ...d, stops: merged } : d));
     },
-    [patchDay, timeOnTourDate]
+    [demoRegionId, patchDay, timeOnTourDate]
   );
 
   const updateStopAddr = useCallback(
     (id: string, address: string, lat?: number, lng?: number) => {
-      const seed = DEMO_COORD_BY_ADDRESS.get(address.trim().toLowerCase());
+      const seed = resolveListingTourDemoSeed(address);
       const resolvedLat = seed?.lat ?? lat;
       const resolvedLng = seed?.lng ?? lng;
       const geocoded =
         resolvedLat !== undefined &&
         resolvedLng !== undefined &&
-        isUsableTourCoord(resolvedLat, resolvedLng, demoRegionId);
+        isRoutableListingTourCoord(resolvedLat, resolvedLng, demoRegionId);
       patchDay(activeDayId, (d) => ({
         ...d,
         stops: d.stops.map((s) =>
           s.id === id
             ? {
                 ...s,
-                address,
+                address: seed?.address ?? address,
                 geocoded,
                 lat: geocoded ? resolvedLat : undefined,
                 lng: geocoded ? resolvedLng : undefined,
@@ -1127,19 +1150,11 @@ export default function ListingTourPlanner({
     const boundsRegion = demoRegionId || LISTING_TOUR_DEMO_REGION_ID;
     return Promise.all(
       stopsToGeocode.map(async (stop) => {
-        const seed = DEMO_COORD_BY_ADDRESS.get(stop.address.trim().toLowerCase());
-        if (seed && isUsableTourCoord(seed.lat, seed.lng, boundsRegion)) {
-          return { ...stop, lat: seed.lat, lng: seed.lng, geocoded: true };
+        const locked = lockListingTourStop(stop);
+        if (locked.geocoded && locked.lat != null && locked.lng != null) {
+          return locked;
         }
-        if (
-          stop.geocoded &&
-          stop.lat != null &&
-          stop.lng != null &&
-          isUsableTourCoord(stop.lat, stop.lng, boundsRegion)
-        ) {
-          return stop;
-        }
-        if (!stop.address.trim()) return stop;
+        if (!stop.address.trim()) return locked;
         try {
           const result = await geocode(stop.address);
           const lat = result?.lat;
@@ -1147,15 +1162,12 @@ export default function ListingTourPlanner({
           if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
             return { ...stop, lat: undefined, lng: undefined, geocoded: false };
           }
-          if (!isUsableTourCoord(lat, lng, boundsRegion)) {
-            return { ...stop, lat: undefined, lng: undefined, geocoded: false };
-          }
-          return { ...stop, lat, lng, geocoded: true };
+          return lockListingTourStop({ ...stop, lat, lng, geocoded: true });
         } catch {
           /* noop */
         }
         return { ...stop, lat: undefined, lng: undefined, geocoded: false };
-      })
+      }),
     );
   };
 
@@ -1167,6 +1179,7 @@ export default function ListingTourPlanner({
     const dayId = dayIdOverride ?? activeDayId;
     const dayMeta = daysRef.current.find((d) => d.id === dayId);
     if (!dayMeta) return;
+    stopsToCalc = stopsToCalc.map((s) => lockListingTourStop(s));
     if (loadMode === 'panel') {
       setPanelRouteLoading(true);
       setDayPanelError(null);
@@ -1186,7 +1199,12 @@ export default function ListingTourPlanner({
 
       const afterStops = stopsToCalc.map((s) => mergedList.find((g) => g.id === s.id) ?? s);
 
-      const validStops = afterStops.filter((s) => s.lat != null && s.lng != null);
+      const validStops = afterStops.filter(
+        (s) =>
+          s.lat != null &&
+          s.lng != null &&
+          isRoutableListingTourCoord(s.lat, s.lng, demoRegionId),
+      );
       if (validStops.length < 2) {
         throw new Error('Need at least 2 geocoded properties on this day.');
       }
@@ -1630,26 +1648,31 @@ export default function ListingTourPlanner({
     setDayPickerOpen(false);
   }, []);
 
-  const validStops = stops.filter(
-    (s) =>
-      s.lat != null &&
-      s.lng != null &&
-      Number.isFinite(s.lat) &&
-      Number.isFinite(s.lng) &&
-      isUsableTourCoord(s.lat, s.lng, demoRegionId),
+  const validStops = useMemo(
+    () =>
+      stops.filter(
+        (s) =>
+          s.lat != null &&
+          s.lng != null &&
+          Number.isFinite(s.lat) &&
+          Number.isFinite(s.lng) &&
+          isRoutableListingTourCoord(s.lat, s.lng, demoRegionId),
+      ),
+    [stops, demoRegionId],
   );
   /** Overview tab: show every geocoded stop across all days. Other tabs: active day only. */
   const overviewMapMode = sidebarView === 'overview' && days.length >= 2;
-  const mapGeoStops = overviewMapMode
-    ? days
-        .flatMap((d) => d.stops)
-        .filter(
-          (s) =>
-            s.lat != null &&
-            s.lng != null &&
-            isUsableTourCoord(s.lat, s.lng, demoRegionId),
-        )
-    : validStops;
+  const mapGeoStops = useMemo(() => {
+    const list = overviewMapMode
+      ? days.flatMap((d) => d.stops.map((s) => lockListingTourStop(s)))
+      : validStops;
+    return list.filter(
+      (s) =>
+        s.lat != null &&
+        s.lng != null &&
+        isRoutableListingTourCoord(s.lat, s.lng, demoRegionId),
+    );
+  }, [overviewMapMode, days, validStops, demoRegionId]);
 
   const overviewDayPinColors = useMemo(
     () => accentShadesForDays(accentColor, Math.max(1, days.length)),
@@ -1700,24 +1723,58 @@ export default function ListingTourPlanner({
   const fuelCostUsd = estimatedFuelGal != null ? estimatedFuelGal * gasPricePerGal : null;
   const irsUsd = routeResult != null ? routeResult.totalDistance * irsRate : null;
 
-  const mapCenter =
-    mapGeoStops.length > 0
-      ? {
-          lat: mapGeoStops.reduce((sum, s) => sum + s.lat!, 0) / mapGeoStops.length,
-          lng: mapGeoStops.reduce((sum, s) => sum + s.lng!, 0) / mapGeoStops.length,
-        }
-      : resolveMapCenter(null, defaultMapCenter);
+  const mapCenter = useMemo(() => {
+    if (mapGeoStops.length === 0) return resolveMapCenter(null, defaultMapCenter);
+    return {
+      lat: mapGeoStops.reduce((sum, s) => sum + s.lat!, 0) / mapGeoStops.length,
+      lng: mapGeoStops.reduce((sum, s) => sum + s.lng!, 0) / mapGeoStops.length,
+    };
+  }, [mapGeoStops, defaultMapCenter]);
+
+  const mapStopBoundsKey = useMemo(
+    () =>
+      mapGeoStops
+        .map((s) => `${s.id}:${s.lat!.toFixed(5)},${s.lng!.toFixed(5)}`)
+        .join('|'),
+    [mapGeoStops],
+  );
+
+  const mapFitBounds = useMemo(() => {
+    if (mapGeoStops.length === 0) return undefined;
+    let north = -90;
+    let south = 90;
+    let east = -180;
+    let west = 180;
+    for (const s of mapGeoStops) {
+      north = Math.max(north, s.lat!);
+      south = Math.min(south, s.lat!);
+      east = Math.max(east, s.lng!);
+      west = Math.min(west, s.lng!);
+    }
+    return {
+      north,
+      south,
+      east,
+      west,
+      padding: 56,
+      maxZoom: mapGeoStops.length < 2 ? 14 : 13,
+      durationMs: overviewMapMode ? 650 : 450,
+      fitKey: `${overviewMapMode ? 'ov' : 'day'}:${mapStopBoundsKey}`,
+    };
+  }, [mapGeoStops, mapStopBoundsKey, overviewMapMode]);
 
   const markers = useMemo(() => {
     if (overviewMapMode) {
       return days.flatMap((day, dayIdx) => {
         const pinColor = overviewDayPinColors[dayIdx] ?? accentColor;
-        const geoOnDay = day.stops.filter(
-          (s) =>
-            s.lat != null &&
-            s.lng != null &&
-            isUsableTourCoord(s.lat, s.lng, demoRegionId),
-        );
+        const geoOnDay = day.stops
+          .map((s) => lockListingTourStop(s))
+          .filter(
+            (s) =>
+              s.lat != null &&
+              s.lng != null &&
+              isRoutableListingTourCoord(s.lat, s.lng, demoRegionId),
+          );
         return geoOnDay.map((stop, si) => {
           const seq = String(si + 1);
           const pinDayHighlight = overviewHoveredDayId === day.id;
@@ -1786,35 +1843,40 @@ export default function ListingTourPlanner({
     activeDayId,
   ]);
 
-  const routeWaypoints =
-    validStops.length > 2 ? validStops.slice(1, -1).map((s) => ({ lat: s.lat!, lng: s.lng! })) : undefined;
-
-  const routePolyline = useMemo(() => {
+  const expectedRouteLegs = Math.max(0, validStops.length - 1);
+  const mapRoutePolyline = useMemo(() => {
     if (overviewMapMode || !routeResult?.shapePoints?.length) return undefined;
+    if ((routeResult.apiLegCount ?? 0) !== expectedRouteLegs) return undefined;
     return routeResult.shapePoints.length >= 2 ? routeResult.shapePoints : undefined;
-  }, [overviewMapMode, routeResult?.shapePoints]);
+  }, [overviewMapMode, routeResult, expectedRouteLegs]);
 
-  const usePolylineRoute = !!(routePolyline && routePolyline.length >= 2);
+  const mapFetchWaypoints = !mapRoutePolyline;
 
   const mapRouteStart = useMemo(
     () =>
-      !overviewMapMode && !usePolylineRoute && routeResult && validStops.length >= 2
+      mapFetchWaypoints && !overviewMapMode && routeResult && validStops.length >= 2
         ? { lat: validStops[0].lat!, lng: validStops[0].lng! }
         : undefined,
-    [overviewMapMode, usePolylineRoute, routeResult, validStops],
+    [mapFetchWaypoints, overviewMapMode, routeResult, validStops],
   );
 
   const mapRouteEnd = useMemo(
     () =>
-      !overviewMapMode && !usePolylineRoute && routeResult && validStops.length >= 2
-        ? { lat: validStops[validStops.length - 1].lat!, lng: validStops[validStops.length - 1].lng! }
+      mapFetchWaypoints && !overviewMapMode && routeResult && validStops.length >= 2
+        ? {
+            lat: validStops[validStops.length - 1].lat!,
+            lng: validStops[validStops.length - 1].lng!,
+          }
         : undefined,
-    [overviewMapMode, usePolylineRoute, routeResult, validStops],
+    [mapFetchWaypoints, overviewMapMode, routeResult, validStops],
   );
 
   const mapWaypoints = useMemo(
-    () => (!overviewMapMode && !usePolylineRoute && routeResult ? routeWaypoints : undefined),
-    [overviewMapMode, usePolylineRoute, routeResult, routeWaypoints],
+    () =>
+      mapFetchWaypoints && !overviewMapMode && routeResult && validStops.length > 2
+        ? validStops.slice(1, -1).map((s) => ({ lat: s.lat!, lng: s.lng! }))
+        : undefined,
+    [mapFetchWaypoints, overviewMapMode, routeResult, validStops],
   );
 
   function trafficBadge(tc?: 'light' | 'moderate' | 'heavy') {
@@ -2054,6 +2116,9 @@ export default function ListingTourPlanner({
 
             center={mapCenter}
             zoom={mapGeoStops.length > 0 ? 10 : 4}
+            followPropView={false}
+            fitBounds={mapFitBounds}
+            mapAnchoredMarkers
             darkMode={darkMode}
             mapType={mapType}
             accentColor={accentColor}
@@ -2063,8 +2128,8 @@ export default function ListingTourPlanner({
             routeStart={mapRouteStart}
             routeEnd={mapRouteEnd}
             waypoints={mapWaypoints}
-            routePolyline={routePolyline}
-            routeLegIndexes={routeResult?.legIndexes}
+            routePolyline={mapRoutePolyline}
+            showTraffic={false}
             trafficRibbon={false}
             stops={
               overviewMapMode

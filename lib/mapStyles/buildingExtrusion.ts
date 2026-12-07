@@ -2,7 +2,9 @@ import type { ExpressionSpecification, LayerSpecification, Map } from 'maplibre-
 import {
   MAP_STYLE_BUILDING_3D_FULL_ZOOM,
   MAP_STYLE_BUILDING_3D_MIN_ZOOM,
+  type MapStyleConfigEntry,
 } from '@/lib/mapStyles/config';
+import { applyLight3dBuildings, isLight3dStyleId } from '@/lib/mapStyles/light3dBuildings';
 
 function isBuildingExtrusionLayer(layer: LayerSpecification): boolean {
   if (layer.type !== 'fill-extrusion') return false;
@@ -90,5 +92,16 @@ export function enhanceBuildingExtrusionVisibility(map: Map) {
     } catch {
       /* ignore */
     }
+  }
+}
+
+/** After hosted/file styles load: Light 3D layers or generic early extrusion boost. */
+export function applyMapStyleBuildingPass(map: Map, entry: MapStyleConfigEntry) {
+  if (isLight3dStyleId(entry.id)) {
+    applyLight3dBuildings(map);
+    return;
+  }
+  if (entry.styleRef.kind !== 'raster') {
+    enhanceBuildingExtrusionVisibility(map);
   }
 }
