@@ -137,7 +137,7 @@ export function applyMapStyleBuildingPass(
   if (entry.styleRef.kind === 'hosted' && entry.styleRef.theme === 'light') {
     applyLightBasemapSky(map);
   }
-  if (entry.styleRef.kind === 'hosted' && entry.styleRef.theme === 'dark') {
+  if (entry.basemapTone === 'dark' && entry.styleRef.kind !== 'raster') {
     applyDarkBasemapSky(map);
   }
 

@@ -918,7 +918,7 @@ export default function DirectionsEmbed({
 
       {/* Favorites — pinned to top-right of the widget card */}
       <div
-        className="absolute top-3 right-3 z-[1001] w-[min(calc(100%-24px),288px)] pointer-events-auto"
+        className="absolute top-3 right-3 z-30 w-[min(calc(100%-24px),288px)] pointer-events-auto"
         aria-label="Favorite places"
       >
         <div
@@ -1022,7 +1022,7 @@ export default function DirectionsEmbed({
 
       <div className="flex flex-col md:flex-row md:h-[770px]">
         {/* Map */}
-        <div className="relative h-[330px] md:h-auto md:flex-1 md:order-2">
+        <div className="relative isolate z-0 h-[330px] md:h-auto md:flex-1 md:order-2">
           <MapQuestMap
 
             center={mapCenter}

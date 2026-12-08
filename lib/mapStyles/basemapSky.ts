@@ -11,14 +11,15 @@ const LIGHT_BASEMAP_SKY = {
   'atmosphere-blend': 0.15,
 } as const;
 
+/** Cool distance haze — pale horizon, not a dark vignette. Matches a pitched dark city view. */
 const DARK_BASEMAP_SKY = {
-  'sky-color': '#1a2433',
-  'horizon-color': '#2d3544',
-  'fog-color': '#252b38',
-  'sky-horizon-blend': 0.5,
-  'horizon-fog-blend': 0.6,
-  'fog-ground-blend': 0.5,
-  'atmosphere-blend': 0.2,
+  'sky-color': '#1A2838',
+  'horizon-color': '#C3D0DC',
+  'fog-color': '#9AADBF',
+  'sky-horizon-blend': 0.32,
+  'horizon-fog-blend': 0.42,
+  'fog-ground-blend': 0.22,
+  'atmosphere-blend': 0.6,
 } as const;
 
 export function applyLightBasemapSky(map: Map): void {

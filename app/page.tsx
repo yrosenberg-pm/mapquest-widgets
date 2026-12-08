@@ -39,15 +39,14 @@ import {
   ComparableSalesMap,
   MapillaryStreetViewShowcase,
   MapStylesWidget,
-  MapStylesTiltHint,
 } from '@/components/widgets';
 import TruckRoutePlannerApiPanel from '@/components/gallery/TruckRoutePlannerApiPanel';
-import MapStylesGetStylePanel from '@/components/gallery/MapStylesGetStylePanel';
 import {
   type MapStyleConfigEntry,
   isMapStyleBasemapDark,
 } from '@/lib/mapStyles/config';
-import { useMapStylesFlyoverBridge } from '@/lib/mapStyles/useMapStylesFlyoverBridge';
+import { useWidgetViewportScale } from '@/lib/gallery/useWidgetViewportScale';
+import { readGalleryFitPreviewEnabled } from '@/lib/gallery/widgetViewportScale';
 import { ZONAR_BRAND, type TruckRouteTraceState } from '@/lib/truckRoutePlannerTrace';
 import { streetViewShellMaxWidthClass } from '@/lib/streetViewLayout';
 import { streetViewBorderRadius } from '@/lib/streetViewRadius';
@@ -259,6 +258,7 @@ function HomeContent() {
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [fitPreviewToViewport, setFitPreviewToViewport] = useState(true);
   const [widgetSearch, setWidgetSearch] = useState('');
   const [collapsedSections, setCollapsedSections] = useState<Record<GallerySection, boolean>>(() =>
     Object.fromEntries(GALLERY_SECTION_ORDER.map((s) => [s, false])) as Record<GallerySection, boolean>,
@@ -268,6 +268,7 @@ function HomeContent() {
   const [galleryDemoResetKey, setGalleryDemoResetKey] = useState(0);
 
   const widgetMeasureRef = useRef<HTMLDivElement | null>(null);
+  const galleryViewportRef = useRef<HTMLDivElement | null>(null);
   const galleryFrameAlignRef = useRef<HTMLDivElement | null>(null);
   const gallerySearchRef = useRef<HTMLInputElement | null>(null);
   const [galleryInfoPanelTabTop, setGalleryInfoPanelTabTop] = useState(0);
@@ -298,7 +299,6 @@ function HomeContent() {
     setMapStylesSelection(entry);
   }, []);
 
-  const mapStylesFlyover = useMapStylesFlyoverBridge();
 
   // Load preferences from localStorage on mount
   useEffect(() => {
@@ -328,6 +328,11 @@ function HomeContent() {
           setCustomColor(prefs.customColor);
         }
         if (prefs.sidebarHidden !== undefined) setSidebarHidden(!!prefs.sidebarHidden);
+        if (prefs.fitPreviewToViewport !== undefined) {
+          setFitPreviewToViewport(!!prefs.fitPreviewToViewport);
+        } else {
+          setFitPreviewToViewport(readGalleryFitPreviewEnabled());
+        }
         if (prefs.demoRegionId && DEMO_REGIONS.some((r) => r.id === prefs.demoRegionId)) {
           setDemoRegionId(prefs.demoRegionId);
         }
@@ -396,12 +401,13 @@ function HomeContent() {
         demoRegionId,
         activeWidget,
         sidebarHidden,
+        fitPreviewToViewport,
       };
       localStorage.setItem('widgetPreferences', JSON.stringify(prefs));
     } catch (e) {
       console.error('Failed to save preferences:', e);
     }
-  }, [prefsLoaded, darkMode, galleryMapBasemap, accentColor, customColor, fontFamily, borderRadius, brandingMode, companyName, companyLogo, demoRegionId, activeWidget, sidebarHidden]);
+  }, [prefsLoaded, darkMode, galleryMapBasemap, accentColor, customColor, fontFamily, borderRadius, brandingMode, companyName, companyLogo, demoRegionId, activeWidget, sidebarHidden, fitPreviewToViewport]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -419,6 +425,28 @@ function HomeContent() {
     return () => window.removeEventListener('keydown', onKey);
   }, [sidebarHidden]);
 
+  const { scale: galleryWidgetScale, shellStyle: galleryShellStyle, innerStyle: galleryInnerStyle } =
+    useWidgetViewportScale({
+      viewportRef: galleryViewportRef,
+      measureRef: widgetMeasureRef,
+      widgetId: activeWidget,
+      fluidWidth: activeWidget === 'streetview-showcase',
+      enabled: fitPreviewToViewport,
+      deps: [
+        activeWidget,
+        sidebarHidden,
+        fitPreviewToViewport,
+        darkMode,
+        accentColor,
+        fontFamily,
+        borderRadius,
+        brandingMode,
+        companyName,
+        companyLogo,
+        galleryDemoResetKey,
+      ],
+    });
+
   useEffect(() => {
     const recompute = () => {
       const measured = widgetMeasureRef.current;
@@ -427,7 +455,11 @@ function HomeContent() {
       const layoutWidth = measured.offsetWidth;
       const layoutHeight = measured.offsetHeight;
       if (layoutWidth > 0 && layoutHeight > 0) {
-        setWidgetRenderedSize({ width: layoutWidth, height: layoutHeight });
+        const s = galleryWidgetScale;
+        setWidgetRenderedSize({
+          width: s < 1 ? Math.round(layoutWidth * s) : layoutWidth,
+          height: s < 1 ? Math.round(layoutHeight * s) : layoutHeight,
+        });
       }
     };
 
@@ -452,12 +484,13 @@ function HomeContent() {
     companyName,
     companyLogo,
     galleryDemoResetKey,
+    galleryWidgetScale,
   ]);
 
   useEffect(() => {
     const id = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     return () => window.cancelAnimationFrame(id);
-  }, [activeWidget, galleryDemoResetKey]);
+  }, [activeWidget, galleryDemoResetKey, galleryWidgetScale]);
 
   const handleWidgetSelect = (widgetId: WidgetId) => {
     if (activeWidget === 'truck-route-planner' && widgetId !== 'truck-route-planner') {
@@ -730,7 +763,7 @@ function HomeContent() {
     const sectionLabel = SECTION_LABELS[activeWidgetMeta.section];
     const muted = darkMode ? 'text-gray-400' : 'text-gray-600';
     return (
-      <div className="mb-3 w-full min-w-0 box-border">
+      <div className="mb-3 w-0 min-w-full max-w-full box-border">
         <span className={`mb-1.5 block text-left text-[10px] font-semibold uppercase tracking-wider ${muted}`}>
           {sectionLabel}
         </span>
@@ -751,7 +784,7 @@ function HomeContent() {
     return (
       <div
         data-gallery-dimension
-        className="w-full flex flex-shrink-0 justify-center text-center"
+        className="flex w-0 min-w-full max-w-full flex-shrink-0 justify-center text-center"
         style={{
           marginTop: GALLERY_DIMENSION_GAP_PX,
           paddingBottom: 2,
@@ -771,7 +804,7 @@ function HomeContent() {
   const renderGalleryWidgetStack = (frame: React.ReactNode, afterFrame?: React.ReactNode) => (
     <div
       data-gallery-widget-unit
-      className="flex flex-col items-stretch w-fit max-w-full box-border"
+      className="mx-auto flex w-fit max-w-full flex-col items-center box-border"
     >
       {renderGalleryTitleBlock()}
       <div ref={galleryFrameAlignRef} className="h-0 w-0" aria-hidden />
@@ -788,20 +821,24 @@ function HomeContent() {
 
   const renderGalleryFramedWidget = (widget: React.ReactNode, extraClassName = '') => {
     const frame = galleryFrameProps(extraClassName);
+    const shellRadius = isStreetViewPlayground ? streetViewBorderRadius(borderRadius) : borderRadius;
     return (
-      <div
-        ref={widgetMeasureRef}
-        className={
-          isStreetViewPlayground
-            ? `${streetViewShellMaxWidthClass} w-fit max-w-full ${frame.className}`
-            : `w-fit max-w-full flex-shrink-0 ${frame.className}`
-        }
-        style={{
-          ...frame.style,
-          borderRadius: isStreetViewPlayground ? streetViewBorderRadius(borderRadius) : borderRadius,
-        }}
-      >
-        {widget}
+      <div className="relative box-border" style={galleryShellStyle}>
+        <div
+          ref={widgetMeasureRef}
+          className={
+            isStreetViewPlayground
+              ? `${streetViewShellMaxWidthClass} w-fit max-w-full ${frame.className}`
+              : `w-fit max-w-full flex-shrink-0 ${frame.className}`
+          }
+          style={{
+            ...galleryInnerStyle,
+            ...frame.style,
+            borderRadius: shellRadius,
+          }}
+        >
+          {widget}
+        </div>
       </div>
     );
   };
@@ -976,12 +1013,6 @@ function HomeContent() {
             {...commonProps}
             darkMode={mapStylesShellDark}
             onStyleSelectionChange={handleMapStyleSelection}
-            onMapInstance={mapStylesFlyover.onMapInstance}
-            onMapReadyChange={mapStylesFlyover.setMapReady}
-            recordingMode={mapStylesFlyover.recordingMode}
-            flyoverPlaying={mapStylesFlyover.flyoverPlaying}
-            recordingFrame={mapStylesFlyover.recordingFrame}
-            onPlaybackActiveChange={mapStylesFlyover.setFlyoverPlaying}
           />
         );
       default:
@@ -1272,40 +1303,14 @@ function HomeContent() {
         </div>
 
         <div className="relative z-10 flex-1 min-h-0 overflow-auto">
-          <div className="relative flex w-full min-h-full justify-center items-start px-4 sm:px-8 xl:px-12 pb-8 sm:pb-12 pt-[104px] sm:pt-[124px] box-border">
-            <div className="min-w-0 max-w-full">
+          <div className="relative flex w-full min-h-full justify-center items-start px-4 sm:px-8 xl:px-12 pb-8 sm:pb-12 pt-[87px] sm:pt-[99px] box-border">
+            <div ref={galleryViewportRef} className="flex w-full min-w-0 max-w-full flex-col items-center">
               {isMapStylesDemo ? (
-                <div className="mx-auto flex w-full min-w-0 max-w-[1560px] flex-col gap-4 lg:gap-5 lg:flex-row lg:items-start lg:justify-center">
-                  {renderGalleryWidgetStack(
-                    renderGalleryFramedWidget(renderWidget(), 'flex-shrink-0 w-fit max-w-full'),
-                    <MapStylesTiltHint
-                      className="w-full max-w-[1120px] pr-0.5"
-                      darkMode={darkMode}
-                      hidden={mapStylesFlyover.recordingMode && mapStylesFlyover.flyoverPlaying}
-                    />,
-                  )}
-                  <MapStylesGetStylePanel
-                    selection={mapStylesSelection}
-                    darkMode={mapStylesShellDark}
-                    chromeDarkMode={darkMode}
-                    accentColor={accentColor}
-                    borderRadius={borderRadius}
-                    frameTopOffsetPx={galleryInfoPanelTabTop}
-                    className="w-full min-w-0 lg:w-[min(400px,34vw)] lg:max-w-[400px] lg:flex-shrink-0 lg:sticky lg:top-20 lg:self-start"
-                    flyover={{
-                      mapRef: mapStylesFlyover.mapRef,
-                      mapReady: mapStylesFlyover.mapReady,
-                      mapGeneration: mapStylesFlyover.mapGeneration,
-                      recordingMode: mapStylesFlyover.recordingMode,
-                      onRecordingModeChange: mapStylesFlyover.setRecordingMode,
-                      onPlaybackActiveChange: mapStylesFlyover.setFlyoverPlaying,
-                      recordingFrame: mapStylesFlyover.recordingFrame,
-                      onRecordingFrameChange: mapStylesFlyover.setRecordingFrame,
-                    }}
-                  />
-                </div>
+                renderGalleryWidgetStack(
+                  renderGalleryFramedWidget(renderWidget(), 'flex-shrink-0 w-fit max-w-full'),
+                )
               ) : isTruckRouteDemo ? (
-                <div className="flex flex-col xl:flex-row gap-5 items-stretch xl:items-start max-w-full w-fit">
+                <div className="mx-auto flex w-fit max-w-full flex-col items-stretch gap-5 xl:flex-row xl:items-start">
                   {renderGalleryWidgetStack(
                     renderGalleryFramedWidget(renderWidget(), 'flex-shrink-0 w-fit max-w-full'),
                   )}
@@ -1314,7 +1319,7 @@ function HomeContent() {
                     darkMode={darkMode}
                     borderRadius={borderRadius}
                     frameTopOffsetPx={galleryInfoPanelTabTop}
-                    className="w-full xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-20 xl:self-start"
+                    className="w-full xl:w-[400px] xl:flex-shrink-0 xl:sticky xl:top-[99px] xl:self-start"
                   />
                 </div>
               ) : (
@@ -1392,6 +1397,28 @@ function HomeContent() {
                         <p className={`text-sm font-medium ${darkMode ? 'text-white' : 'text-gray-900'}`}>Dark</p>
                       </button>
                     </div>
+
+                    <label
+                      className={`mt-6 flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${
+                        darkMode ? 'border-gray-700 bg-gray-800/60' : 'border-gray-200 bg-gray-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="mt-1 h-4 w-4 rounded border-gray-300"
+                        checked={fitPreviewToViewport}
+                        onChange={(e) => setFitPreviewToViewport(e.target.checked)}
+                      />
+                      <span className="min-w-0">
+                        <span className={`block text-sm font-medium ${darkMode ? 'text-white' : 'text-gray-900'}`}>
+                          Fit preview to window
+                        </span>
+                        <span className={`mt-1 block text-xs leading-snug ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                          Shrinks widgets only when they would overflow. Map Styles, listing tours, and other
+                          multi-pane demos stay at full scale and use responsive layout instead.
+                        </span>
+                      </span>
+                    </label>
 
                     {activeWidget !== 'map-styles' ? (
                       <div className={`mt-6 pt-6 border-t ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>

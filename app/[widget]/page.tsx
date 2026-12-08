@@ -3,12 +3,10 @@
 
 import { useParams, useSearchParams } from 'next/navigation';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import MapStylesGetStylePanel from '@/components/gallery/MapStylesGetStylePanel';
 import {
   type MapStyleConfigEntry,
   isMapStyleBasemapDark,
 } from '@/lib/mapStyles/config';
-import { useMapStylesFlyoverBridge } from '@/lib/mapStyles/useMapStylesFlyoverBridge';
 import { Loader2 } from 'lucide-react';
 import { setSearchContext } from '@/lib/mapquest';
 import { searchCountryCodesForRegion } from '@/lib/demo/searchCountryBias';
@@ -17,6 +15,8 @@ import { streetViewBorderRadius } from '@/lib/streetViewRadius';
 import { DEFAULT_DEMO_REGION_ID, DEMO_REGIONS, getDemoRegion } from '@/lib/demo/demoRegions';
 import { getWidgetLocationProps } from '@/lib/demo/widgetLocationProps';
 import type { DemoMapProps } from '@/lib/demo/mapDefaults';
+import { useWidgetViewportScale } from '@/lib/gallery/useWidgetViewportScale';
+import { readGalleryFitPreviewEnabled } from '@/lib/gallery/widgetViewportScale';
 import { 
   StarbucksFinder,
   CoffeeShopFinder,
@@ -49,7 +49,6 @@ import {
   ComparableSalesMap,
   MapillaryStreetViewShowcase,
   MapStylesWidget,
-  MapStylesTiltHint,
 } from '@/components/widgets';
 
 import { prefetchMapQuestVectorStyles } from '@/lib/mapquestVectorPrefetch';
@@ -104,18 +103,16 @@ export default function WidgetPage() {
   const [companyLogo, setCompanyLogo] = useState('');
   const [demoRegionId, setDemoRegionId] = useState(DEFAULT_DEMO_REGION_ID);
   const [mounted, setMounted] = useState(false);
+  const [fitPreviewToViewport, setFitPreviewToViewport] = useState(true);
   const [mapStylesSelection, setMapStylesSelection] = useState<MapStyleConfigEntry | null>(null);
   const handleMapStyleSelection = useCallback((entry: MapStyleConfigEntry) => {
     setMapStylesSelection(entry);
   }, []);
 
-  const mapStylesFlyover = useMapStylesFlyoverBridge();
 
   // Auto-scale widgets to fit on iPad/tablet (prevents horizontal clipping for wide widgets).
   const widgetViewportRef = useRef<HTMLDivElement | null>(null);
   const widgetMeasureRef = useRef<HTMLDivElement | null>(null);
-  const [widgetScale, setWidgetScale] = useState(1);
-  const [scaledHeight, setScaledHeight] = useState<number | null>(null);
 
   // Load dark mode preference
   useEffect(() => {
@@ -161,6 +158,7 @@ export default function WidgetPage() {
     } catch (e) {
       console.error('Failed to load preferences:', e);
     }
+    setFitPreviewToViewport(readGalleryFitPreviewEnabled());
     setMounted(true);
     prefetchMapQuestVectorStyles();
   }, [searchParams]);
@@ -173,54 +171,15 @@ export default function WidgetPage() {
     });
   }, [demoRegionId]);
 
-  useEffect(() => {
-    const recompute = () => {
-      const viewport = widgetViewportRef.current;
-      const measured = widgetMeasureRef.current;
-      if (!viewport || !measured) return;
-      const naturalWidth = measured.scrollWidth || measured.offsetWidth;
-      const availableWidth = viewport.clientWidth;
-      if (!naturalWidth || !availableWidth) return;
-      // Presentation sizing caps:
-      // - Tablet/iPad: keep widgets significantly smaller for demos.
-      // - Desktop: cap the largest widgets so they fit cleanly in the frame.
-      const isTablet = window.matchMedia?.('(min-width: 768px) and (max-width: 1024px)').matches ?? false;
-      const isLargeDesktop = window.matchMedia?.('(min-width: 1025px)').matches ?? true;
-      const isBigWidget = false; // All widgets now render at 1:1 scale
-      const cap = isTablet ? 0.56 : isLargeDesktop && isBigWidget ? 0.9 : 1;
-      let nextScale = Math.min(cap, availableWidth / naturalWidth);
-      if (widgetId === 'map-styles') {
-        setWidgetScale(1);
-        setScaledHeight(null);
-        return;
-      }
-      setWidgetScale(nextScale);
-    };
-
-    const raf = window.requestAnimationFrame(recompute);
-    window.addEventListener('resize', recompute);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(recompute) : null;
-    if (ro && widgetViewportRef.current) ro.observe(widgetViewportRef.current);
-    if (ro && widgetMeasureRef.current) ro.observe(widgetMeasureRef.current);
-
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener('resize', recompute);
-      ro?.disconnect();
-    };
-  }, [widgetId, darkMode]);
-
-  // Use the actual rendered (scaled) height so we don't reserve extra space below the widget.
-  useEffect(() => {
-    const measure = () => {
-      const el = widgetMeasureRef.current;
-      if (!el) return;
-      const h = el.getBoundingClientRect().height;
-      if (h > 0) setScaledHeight(Math.ceil(h));
-    };
-    const raf = window.requestAnimationFrame(measure);
-    return () => window.cancelAnimationFrame(raf);
-  }, [widgetScale, widgetId]);
+  const isStreetViewRouteEarly = widgetId === 'streetview-showcase';
+  const { scaledLayoutHeight, shellStyle, innerStyle } = useWidgetViewportScale({
+    viewportRef: widgetViewportRef,
+    measureRef: widgetMeasureRef,
+    widgetId,
+    fluidWidth: isStreetViewRouteEarly,
+    enabled: fitPreviewToViewport,
+    deps: [widgetId, darkMode, mounted, fitPreviewToViewport],
+  });
 
   // Check if valid widget
   const isValidWidget = VALID_WIDGETS.includes(widgetId as WidgetId);
@@ -384,12 +343,6 @@ export default function WidgetPage() {
             {...commonProps}
             darkMode={mapStylesShellDark}
             onStyleSelectionChange={handleMapStyleSelection}
-            onMapInstance={mapStylesFlyover.onMapInstance}
-            onMapReadyChange={mapStylesFlyover.setMapReady}
-            recordingMode={mapStylesFlyover.recordingMode}
-            flyoverPlaying={mapStylesFlyover.flyoverPlaying}
-            recordingFrame={mapStylesFlyover.recordingFrame}
-            onPlaybackActiveChange={mapStylesFlyover.setFlyoverPlaying}
           />
         );
       case 'streetview-showcase':
@@ -415,73 +368,31 @@ export default function WidgetPage() {
   const isMapStylesRoute = widgetId === 'map-styles';
   const mapStylesShellDark = isMapStylesRoute && isMapStyleBasemapDark(mapStylesSelection);
 
-  const skipWidgetScaleTransform =
-    widgetId === 'listing-tour' || widgetId === 'multi-stop-planner';
-
-  const measureBoxStyle = {
-    position: 'absolute' as const,
-    top: 0,
-    left: '50%',
-    transform:
-      widgetScale < 1 && !skipWidgetScaleTransform
-        ? `translateX(-50%) scale(${widgetScale})`
-        : 'translateX(-50%)',
-    transformOrigin: 'top center',
-    transition: 'transform 180ms ease',
-    width: isStreetViewRoute ? '100%' : 'fit-content',
-    maxWidth: isStreetViewRoute ? undefined : '100%',
-  };
+  const layoutHeight =
+    scaledLayoutHeight ?? (isMapStylesRoute ? undefined : 640);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-100 p-2 md:p-4">
       <div className="w-full flex justify-center" ref={widgetViewportRef}>
         <div
-          className="w-full relative"
+          className="relative mx-auto flex w-full max-w-full justify-center"
           style={{
-            height: !isMapStylesRoute ? `${scaledHeight ?? 640}px` : undefined,
-            minHeight: !isMapStylesRoute ? `${scaledHeight ?? 640}px` : undefined,
-            transition: 'height 180ms ease',
+            ...shellStyle,
+            height: layoutHeight != null ? `${layoutHeight}px` : shellStyle.height,
+            minHeight: layoutHeight != null ? `${layoutHeight}px` : shellStyle.minHeight,
           }}
         >
           {isMapStylesRoute ? (
             <div
               ref={widgetMeasureRef}
-              className="mx-auto flex w-full min-w-0 max-w-[1560px] flex-col gap-4 lg:flex-row lg:items-start lg:justify-center"
+              className="w-fit max-w-full min-w-0"
+              style={{
+                borderRadius,
+                boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+                overflow: 'hidden',
+              }}
             >
-              <div className="w-fit max-w-full min-w-0">
-                <div
-                  className="w-full"
-                  style={{
-                    borderRadius,
-                    boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {renderWidget()}
-                </div>
-                <MapStylesTiltHint
-                  className="w-full max-w-[1120px] pr-0.5"
-                  darkMode={darkMode}
-                  hidden={mapStylesFlyover.recordingMode && mapStylesFlyover.flyoverPlaying}
-                />
-              </div>
-              <MapStylesGetStylePanel
-                selection={mapStylesSelection}
-                darkMode={mapStylesShellDark}
-                accentColor={accentColor}
-                borderRadius={borderRadius}
-                className="w-full min-w-0 lg:w-[min(400px,34vw)] lg:max-w-[400px] lg:flex-shrink-0 lg:self-start"
-                flyover={{
-                  mapRef: mapStylesFlyover.mapRef,
-                  mapReady: mapStylesFlyover.mapReady,
-                  mapGeneration: mapStylesFlyover.mapGeneration,
-                  recordingMode: mapStylesFlyover.recordingMode,
-                  onRecordingModeChange: mapStylesFlyover.setRecordingMode,
-                  onPlaybackActiveChange: mapStylesFlyover.setFlyoverPlaying,
-                  recordingFrame: mapStylesFlyover.recordingFrame,
-                  onRecordingFrameChange: mapStylesFlyover.setRecordingFrame,
-                }}
-              />
+              {renderWidget()}
             </div>
           ) : (
             <div
@@ -492,7 +403,7 @@ export default function WidgetPage() {
               }
               ref={widgetMeasureRef}
               style={{
-                ...measureBoxStyle,
+                ...innerStyle,
                 borderRadius: isStreetViewRoute ? streetViewBorderRadius(borderRadius) : borderRadius,
                 boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
                 overflow: 'hidden',

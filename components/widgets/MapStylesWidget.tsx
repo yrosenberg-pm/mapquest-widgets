@@ -13,12 +13,15 @@ import {
   Pause,
   Play,
   Search,
+  Settings,
   Square,
   Sun,
   Sunrise,
   Sunset,
   Tag,
 } from 'lucide-react';
+import MapStylesGetStylePanel from '@/components/gallery/MapStylesGetStylePanel';
+import { DarkHorizonAtmosphere } from '@/components/mapStyles/DarkHorizonAtmosphere';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import MapQuestPoweredLogo from './MapQuestPoweredLogo';
 import MapStylePickerThumbnail from './MapStylePickerThumbnail';
@@ -89,10 +92,7 @@ interface MapStylesWidgetProps extends DemoMapProps {
   onStyleSelectionChange?: (entry: MapStyleConfigEntry) => void;
   onMapInstance?: (map: MaplibreMap | null) => void;
   onMapReadyChange?: (ready: boolean) => void;
-  recordingMode?: boolean;
-  flyoverPlaying?: boolean;
-  recordingFrame?: MapStylesRecordingFrame;
-  /** Fired when Navigate drive starts/stops (recording chrome, flyover panel). */
+  /** Fired when flyover / navigate playback starts/stops (e.g. gallery chrome). */
   onPlaybackActiveChange?: (active: boolean) => void;
 }
 
@@ -137,12 +137,10 @@ export default function MapStylesWidget({
   companyName,
   companyLogo,
   fontFamily,
+  borderRadius = '16px',
   onStyleSelectionChange,
   onMapInstance,
   onMapReadyChange,
-  recordingMode = false,
-  flyoverPlaying = false,
-  recordingFrame = 'fit',
   defaultMapCenter,
   defaultMapZoom,
   onPlaybackActiveChange,
@@ -158,6 +156,11 @@ export default function MapStylesWidget({
   const lastStyleDocumentKeyRef = useRef<string | null>(null);
   const skipNextStyleApplyRef = useRef(true);
   const [poiLabelsVisible, setPoiLabelsVisible] = useState(true);
+  const [styleDetailsOpen, setStyleDetailsOpen] = useState(false);
+  const [recordingMode, setRecordingMode] = useState(false);
+  const [flyoverPlaying, setFlyoverPlaying] = useState(false);
+  const [recordingFrame, setRecordingFrame] = useState<MapStylesRecordingFrame>('fit');
+  const [mapGeneration, setMapGeneration] = useState(0);
   const poiLabelsVisibleRef = useRef(true);
   poiLabelsVisibleRef.current = poiLabelsVisible;
   const styleRuntimeCleanupRef = useRef<(() => void) | null>(null);
@@ -453,6 +456,7 @@ export default function MapStylesWidget({
     const detachPitchedRoadLabels = attachPitchedRoadLabelSync(map);
 
     mapRef.current = map;
+    setMapGeneration((g) => g + 1);
     onMapInstance?.(map);
     setMapReady(true);
     onMapReadyChange?.(true);
@@ -669,6 +673,14 @@ export default function MapStylesWidget({
     };
   }, [mapReady, selectedId]);
 
+  const handleFlyoverPlaybackActive = useCallback(
+    (active: boolean) => {
+      setFlyoverPlaying(active);
+      onPlaybackActiveChange?.(active);
+    },
+    [onPlaybackActiveChange],
+  );
+
   const recordingCleanUi = recordingMode && flyoverPlaying;
   const showLight3dTimeUi = selectedId === DYNAMIC_3D_STYLE_ID && !recordingCleanUi;
   const showNavigateUi = isMapStyleNavigateEnabled(selectedId) && !recordingCleanUi;
@@ -737,7 +749,7 @@ export default function MapStylesWidget({
 
   return (
     <div
-      className="prism-widget w-full max-w-full min-w-0 md:w-[1120px]"
+      className="prism-widget w-full min-w-0 max-w-[1120px]"
       {...prismWidgetThemeProps(darkMode)}
       style={{ fontFamily: fontFamily || 'var(--brand-font)', '--brand-primary': accentColor } as React.CSSProperties}
     >
@@ -749,7 +761,7 @@ export default function MapStylesWidget({
         icon={<Layers className="w-4 h-4" />}
       />
 
-      <div className="flex flex-col min-h-0 h-[clamp(280px,62vh,800px)] max-h-[calc(100svh-7rem)] sm:max-h-[calc(100svh-8rem)]">
+      <div className="flex flex-col min-h-0 h-[clamp(310px,calc(min(58vh,62svh)+50px),850px)] max-h-[calc(100svh-7.5rem+50px)] sm:max-h-[calc(100svh-8.5rem+50px)]">
         <div
           className={`relative flex-1 min-h-[200px] sm:min-h-[240px] w-full isolate ${recordingCleanUi ? 'overflow-auto flex items-center justify-center bg-black/90' : 'overflow-hidden'}`}
         >
@@ -779,6 +791,11 @@ export default function MapStylesWidget({
                 aria-hidden
               />
             )}
+            <DarkHorizonAtmosphere
+              map={mapRef.current}
+              mapReady={mapReady}
+              enabled={selectedEntry.basemapTone === 'dark'}
+            />
           </div>
 
           <div className="absolute inset-0 z-[1] pointer-events-none">
@@ -885,6 +902,27 @@ export default function MapStylesWidget({
                 >
                   <Tag className="w-3.5 h-3.5 flex-shrink-0" style={{ color: accentColor }} aria-hidden />
                   Place names
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={styleDetailsOpen}
+                  aria-label={styleDetailsOpen ? 'Close map settings' : 'Open map settings'}
+                  onClick={() => setStyleDetailsOpen((v) => !v)}
+                  className="flex items-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium shadow-md transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
+                  style={{
+                    background: 'var(--bg-widget)',
+                    border: '1px solid var(--border-subtle)',
+                    color: styleDetailsOpen ? 'var(--text-main)' : 'var(--text-muted)',
+                  }}
+                >
+                  <Settings
+                    className="w-3.5 h-3.5 flex-shrink-0"
+                    style={{ color: styleDetailsOpen ? accentColor : 'currentColor' }}
+                    aria-hidden
+                  />
+                  <span className="hidden min-[400px]:inline">Map Settings</span>
+                  <span className="min-[400px]:hidden">Settings</span>
                 </button>
 
                 {showLight3dTimeUi && (
@@ -1023,6 +1061,24 @@ export default function MapStylesWidget({
               </p>
             )}
 
+            <MapStylesGetStylePanel
+              open={styleDetailsOpen}
+              onOpenChange={setStyleDetailsOpen}
+              selection={selectedEntry}
+              darkMode={darkMode}
+              accentColor={accentColor}
+              borderRadius={borderRadius}
+              flyover={{
+                mapRef,
+                mapReady,
+                mapGeneration,
+                recordingMode,
+                onRecordingModeChange: setRecordingMode,
+                onPlaybackActiveChange: handleFlyoverPlaybackActive,
+                recordingFrame,
+                onRecordingFrameChange: setRecordingFrame,
+              }}
+            />
           </div>
         </div>
 
@@ -1122,6 +1178,11 @@ export default function MapStylesWidget({
             })}
           </div>
         </div>
+        <MapStylesTiltHint
+          className="w-full px-2 pb-1 pr-0.5"
+          darkMode={darkMode}
+          hidden={recordingCleanUi}
+        />
       </div>
 
       {showBranding && (
