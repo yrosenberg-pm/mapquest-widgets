@@ -11,7 +11,7 @@ import {
   latLngBoundsToMapLibre,
   latLngsToLineString,
   safeFitBounds,
-  slicePolylineByLegIndex,
+  slicePolylineBetweenStops,
   trimPolylineByFraction,
   type LatLngTuple,
 } from '@/lib/maplibre/geo';
@@ -1831,10 +1831,12 @@ export default function MapQuestMap({
     if (highlightedSegment === null || safeStops.length < 2) return;
     if (highlightedSegment < 0 || highlightedSegment >= safeStops.length - 1) return;
 
-    // Precomputed multi-stop shape — polyline effect draws the leg slice locally.
+    // Precomputed multi-stop shape — polyline effect draws the stop-to-stop slice.
     const poly = routePolylineRef.current;
-    const legIdx = routeLegIndexesRef.current;
-    if (poly && poly.length >= 2 && legIdx && legIdx.length > 0) return;
+    if (poly && poly.length >= 2) {
+      const sliced = slicePolylineBetweenStops(poly, safeStops, highlightedSegment);
+      if (sliced.length >= 2) return;
+    }
 
     const segmentStart = safeStops[highlightedSegment];
     const segmentEnd = safeStops[highlightedSegment + 1];
@@ -2004,6 +2006,45 @@ export default function MapQuestMap({
       return;
     }
 
+    const legCount = safeStops.length >= 2 ? safeStops.length - 1 : 0;
+    const isLegHighlight =
+      highlightedSegment !== null &&
+      legCount > 0 &&
+      highlightedSegment >= 0 &&
+      highlightedSegment < legCount;
+    const showSingleLeg =
+      isLegHighlight && displayPolyline != null && displayPolyline.length >= 2;
+
+    // Selected segment replaces the full route and follows the two stops, not shape indexes.
+    if (isLegHighlight) {
+      clearAllRouteLayers(map);
+      removeLayersAndSource(map, 'mq-highlight-');
+      if (showSingleLeg) {
+        const pointsToDraw = slicePolylineBetweenStops(
+          displayPolyline,
+          safeStops,
+          highlightedSegment!,
+        );
+        const latLngs = pointsToDraw
+          .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+          .map((p) => [p.lat, p.lng] as LatLngTuple);
+        if (latLngs.length >= 2) {
+          drawSimpleRoutePolyline(map, latLngs, {
+            showTraffic: false,
+            routeColor: accentColor || routeColor,
+            accentColor,
+            onRouteLineClick,
+            onRouteLineDrag,
+            map,
+          });
+          if (!suppressRouteAutoFit && !fitBounds) {
+            safeFitBounds(map, coordsToBounds(latLngs), { padding: 80, maxZoom: 15 });
+          }
+        }
+      }
+      return;
+    }
+
     if (transitSegments && transitSegments.length > 0) {
       clearAllRouteLayers(map);
       const allLatLngs: LatLngTuple[] = [];
@@ -2102,17 +2143,15 @@ export default function MapQuestMap({
         legCount > 0 &&
         highlightedSegment >= 0 &&
         highlightedSegment < legCount;
-      const showSingleLeg =
-        isLegHighlight && routeLegIndexes != null && routeLegIndexes.length > 0;
+      const showSingleLeg = isLegHighlight;
 
-      if (isLegHighlight && !showSingleLeg) {
-        // No leg index metadata — highlight effect fetches the segment route.
+      if (isLegHighlight && (!displayPolyline || displayPolyline.length < 2)) {
         clearAllRouteLayers(map);
         return;
       }
 
       const pointsToDraw = showSingleLeg
-        ? slicePolylineByLegIndex(displayPolyline, routeLegIndexes!, highlightedSegment!, legCount)
+        ? slicePolylineBetweenStops(displayPolyline, safeStops, highlightedSegment!)
         : displayPolyline;
 
       const latLngs = pointsToDraw
