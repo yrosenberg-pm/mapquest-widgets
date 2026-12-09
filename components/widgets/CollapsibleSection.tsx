@@ -37,7 +37,7 @@ export default function CollapsibleSection({
   return (
     <div>
       <div
-        className="w-full flex items-center justify-between gap-3 rounded-lg px-2 py-2 -mx-2 -my-2 transition-colors"
+        className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 -mx-2 -my-2 transition-colors"
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {

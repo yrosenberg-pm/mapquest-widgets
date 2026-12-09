@@ -1104,7 +1104,7 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
                       </div>
 
                       {/* Truck POIs layer toggle */}
-                      <div className="mt-2 flex items-center justify-between gap-3" style={{ paddingRight: 35 }}>
+                      <div className="mt-2 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-xs font-medium" style={{ color: textMain }}>
                             Truck POIs
@@ -1117,7 +1117,10 @@ const TruckRouting = forwardRef<TruckRoutingHandle, TruckRoutingProps>(function 
                           {truckPoisLoading ? (
                             <Loader2 className="h-4 w-4 animate-spin" style={{ color: textMuted }} aria-hidden="true" />
                           ) : truckPois.length > 0 ? (
-                            <span className="text-xs tabular-nums" style={{ color: textMuted }}>
+                            <span
+                              className="text-[11px] font-medium tabular-nums px-2 py-0.5 rounded-full"
+                              style={{ background: 'var(--bg-panel)', color: textMuted }}
+                            >
                               {truckPois.length}
                             </span>
                           ) : null}
