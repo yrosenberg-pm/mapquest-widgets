@@ -285,14 +285,14 @@ function fmtDistance(dist?: number, unit: 'm' | 'k' = 'm') {
   return `${d.toFixed(1)} mi`;
 }
 
-function markerLabel(idx: number, style: RouteWidgetProps['markerStyle']) {
+function markerLabel(idx: number, total: number, style: RouteWidgetProps['markerStyle']) {
   if (style === 'numbered') return String(idx + 1);
   if (style === 'dots') return '';
-  // lettered
-  const base = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  if (idx < base.length) return base[idx];
-  // fallback: A1, A2...
-  return `A${idx + 1}`;
+  // lettered: A and B are the endpoints; waypoints in between are numbered 1, 2, 3…
+  // This matches the builder panel (Start "A", End "B", "Waypoint 1/2/3").
+  if (idx === 0) return 'A';
+  if (idx === total - 1) return 'B';
+  return String(idx);
 }
 
 export function encodeEmbedConfig(obj: unknown) {
@@ -870,17 +870,15 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
         const isLast = idx === withLabels.length - 1;
         const isWaypoint = !isFirst && !isLast;
         if (isWaypoint && !effective.showWaypoints) return null;
-      const label = markerLabel(idx, effective.markerStyle);
+      const label = markerLabel(idx, withLabels.length, effective.markerStyle);
       // Pick colour: soft red for start, soft green for end, accent for waypoints.
       const pinColor = isFirst ? PIN_START : isLast ? PIN_END : col;
-      // Intermediate waypoints should be subtly represented (still visible, but not as prominent as start/end).
+      // Intermediate waypoints use the same labeled pin as start/end (slightly smaller),
+      // so lettered/numbered routes show B, C, D… on the map. Dots style keeps plain dots.
       const iconUrl =
         effective.markerStyle === 'dots'
-
           ? stopDotIconDataUri({ color: pinColor })
-          : isWaypoint
-            ? stopDotIconDataUri({ color: pinColor })
-            : waypointIconDataUri({ label: label || String(idx + 1), color: pinColor });
+          : waypointIconDataUri({ label: label || String(idx + 1), color: pinColor });
       return {
         lat: w.lat,
         lng: w.lng,
@@ -889,7 +887,9 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
         label: w.label || `${w.lat.toFixed(4)}, ${w.lng.toFixed(4)}`,
         iconUrl,
         iconCircular: false,
-        iconSize: iconUrl ? ((isWaypoint ? [22, 22] : [30, 30]) as [number, number]) : undefined,
+        iconSize: iconUrl
+          ? ((effective.markerStyle === 'dots' ? [22, 22] : isWaypoint ? [26, 26] : [30, 30]) as [number, number])
+          : undefined,
         zIndexOffset: idx === 0 ? 2000 : 1500,
         draggable: isBuilder,
         onDragEnd: (lat: number, lng: number) => {
@@ -994,7 +994,8 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-sm font-medium truncate" style={{ color: 'var(--text-main)' }}>
-                          {markerLabel(idx, effective.markerStyle)} → {markerLabel(idx + 1, effective.markerStyle)}{' '}
+                          {markerLabel(idx, withLabels.length, effective.markerStyle)} →{' '}
+                          {markerLabel(idx + 1, withLabels.length, effective.markerStyle)}{' '}
                           <span style={{ color: 'var(--text-muted)' }}>
                             {a?.label ? `· ${a.label}` : ''} {b?.label ? `→ ${b.label}` : ''}
                           </span>
@@ -1044,7 +1045,8 @@ export default function CustomRouteWidget(props: RouteWidgetProps) {
                         className="w-full flex items-center justify-between px-4 py-3 hover:opacity-80"
                       >
                         <div className="text-sm font-semibold" style={{ color: 'var(--text-main)' }}>
-                          Leg {markerLabel(legIdx, effective.markerStyle)} → {markerLabel(legIdx + 1, effective.markerStyle)}
+                          Leg {markerLabel(legIdx, withLabels.length, effective.markerStyle)} →{' '}
+                          {markerLabel(legIdx + 1, withLabels.length, effective.markerStyle)}
                         </div>
                         {isOpen ? (
                           <ChevronUp className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
