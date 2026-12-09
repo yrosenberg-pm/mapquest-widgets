@@ -36,7 +36,7 @@ export const MQ_TRAFFIC_FLOW_COLORS: Record<string, string> = {
 
 /** Readable on dark vector basemaps (widget overlay). */
 export const MQ_TRAFFIC_FLOW_DISPLAY_COLORS: Record<string, string> = {
-  green: '#34d399',
+  green: '#1ca747',
   yellow: '#f0d030',
   red: '#ef4444',
   black: '#451a1a',

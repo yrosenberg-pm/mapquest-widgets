@@ -854,6 +854,11 @@ function HomeContent() {
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, []);
 
+  // The gallery's dark theme flips the default road basemap to the dark map
+  // style; an explicit satellite/hybrid/dark pick in Customize is respected.
+  const effectiveGalleryBasemap: GalleryMapBasemap =
+    galleryMapBasemap === 'map' && darkMode ? 'dark' : galleryMapBasemap;
+
   const widgetCommonProps: DemoMapProps & {
     darkMode: boolean;
     accentColor: string;
@@ -863,7 +868,7 @@ function HomeContent() {
     companyName: string | undefined;
     companyLogo: string | undefined;
   } = {
-    mapType: galleryMapBasemap,
+    mapType: effectiveGalleryBasemap,
     darkMode,
     accentColor,
     fontFamily,
@@ -926,7 +931,7 @@ function HomeContent() {
             borderRadius={borderRadius}
             refreshInterval={120}
             zoom={(loc.zoom as number) ?? demoRegion.zoom}
-            mapType={galleryMapBasemap}
+            mapType={effectiveGalleryBasemap}
             height={860}
             width={1120}
           />
@@ -956,7 +961,7 @@ function HomeContent() {
             showLegBreakdown={true}
             lineColor="#2563EB"
             lineWeight={4}
-            mapType={galleryMapBasemap}
+            mapType={effectiveGalleryBasemap}
             defaultMapCenter={demoRegion.center}
             defaultMapZoom={demoRegion.zoom}
           />
@@ -1028,7 +1033,7 @@ function HomeContent() {
   const mapStylesShellDark = isMapStylesDemo && isMapStyleBasemapDark(mapStylesSelection);
 
   return (
-    <GalleryMapBasemapProvider value={galleryMapBasemap}>
+    <GalleryMapBasemapProvider value={effectiveGalleryBasemap}>
     <GalleryChromeProvider hideWidgetHeader hideMapAttribution>
     <div className={`h-screen min-h-screen flex overflow-hidden ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>
       {/* Mobile overlay */}
@@ -1110,7 +1115,7 @@ function HomeContent() {
                 ].join(' ')}
                 title="Focus search (⌘K on Mac, Ctrl K on Windows). J/K or arrow keys switch widgets when not typing."
               >
-                {typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
+                {typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
               </kbd>
             </div>
           </div>
@@ -1213,7 +1218,7 @@ function HomeContent() {
               ].join(' ')}
               title="Focus search (⌘K on Mac, Ctrl K on Windows). J/K or arrow keys switch widgets when not typing."
             >
-              {typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
+              {typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
             </kbd>
           </div>
         </div>

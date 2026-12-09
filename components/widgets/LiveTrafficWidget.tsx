@@ -63,8 +63,10 @@ const NEARBY_REVERSE_BATCH = 5;
 
 /** Below this zoom: incident-density heatmap. At/above: MapQuest road-by-road flow lines. */
 const ZOOM_CROSSOVER = 13;
-/** Road-level flow overlay only at/above crossover (heatmap handles wider views). */
-const HERE_FLOW_MIN_ZOOM = ZOOM_CROSSOVER;
+/** Below this zoom the view is too wide for traffic to mean anything — hide hotspots too. */
+const TRAFFIC_FOG_MIN_ZOOM = 9;
+/** Opening view: an overview where hotspots tell the story; zooming in brings road detail. */
+const MAX_INITIAL_ZOOM = 11;
 /** Zoom threshold: include functional class 3 (major roads beyond motorway/trunk). */
 const HERE_FLOW_FULL_CLASSES_ZOOM = 12;
 
@@ -357,12 +359,78 @@ function incidentIconDataUri(kind: IncidentKind, color: string) {
   return svgDataUri(svg);
 }
 
+type TrafficFogBlob = {
+  lat: number;
+  lng: number;
+  radius: number;
+  color: string;
+  fillOpacity: number;
+  strokeOpacity: number;
+  strokeWeight: number;
+};
+
+type MQMarkerLite = {
+  lat: number;
+  lng: number;
+  type?: 'home' | 'poi' | 'default';
+  color?: string;
+  tooltipHtml?: string;
+  iconUrl?: string;
+  iconCircular?: boolean;
+  iconSize?: [number, number];
+  iconAnchor?: [number, number];
+  clusterable?: boolean;
+  zIndexOffset?: number;
+};
+
+/**
+ * Cluster of stacked incidents: the familiar red hazard circle. The event
+ * count for the area lives in the hotspot's own bubble, so the cluster icon
+ * stays clean.
+ */
+function incidentClusterIconDataUri(): {
+  iconUrl: string;
+  iconSize: [number, number];
+  iconAnchor: [number, number];
+} {
+  const circle = 36;
+  const c = circle / 2;
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="${circle}" height="${circle}" viewBox="0 0 ${circle} ${circle}" style="filter:drop-shadow(0 2px 5px rgba(0,0,0,0.3))">
+      <circle cx="${c}" cy="${c}" r="${c - 2}" fill="#dc2626" stroke="white" stroke-width="2.5"/>
+      <g transform="translate(${c} ${c}) scale(${(circle / 256) * 0.6}) translate(-128 -128)">
+        <path d="M142.4 40.9 L246 219 a16 16 0 0 1 -13.8 24 H23.8 A16 16 0 0 1 10 219 L113.6 40.9 a16.6 16.6 0 0 1 28.8 0 Z" fill="white" opacity="0.96"/>
+        <rect x="118" y="104" width="20" height="62" rx="10" fill="#dc2626"/>
+        <circle cx="128" cy="196" r="12" fill="#dc2626"/>
+      </g>
+    </svg>
+  `.trim();
+  return { iconUrl: svgDataUri(svg), iconSize: [circle, circle], iconAnchor: [c, c] };
+}
+
+/** White count bubble pinned to a hotspot blob's top-right edge. */
+function fogCountBubbleIcon(count: number): { iconUrl: string; iconSize: [number, number] } {
+  const label = count > 99 ? '99+' : String(count);
+  // Readable at a glance; grows a touch with the count.
+  const r = label.length > 2 ? 17 : label.length > 1 ? 16 : 14;
+  const d = r * 2;
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="${d}" height="${d}" viewBox="0 0 ${d} ${d}" style="filter:drop-shadow(0 1px 4px rgba(0,0,0,0.3))">
+      <circle cx="${r}" cy="${r}" r="${r - 1.5}" fill="white" stroke="#dc2626" stroke-width="1.5"/>
+      <text x="${r}" y="${r}" text-anchor="middle" dominant-baseline="central"
+            font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial"
+            font-size="${label.length > 2 ? 11 : 13}" font-weight="700" fill="#b91c1c">${label}</text>
+    </svg>
+  `.trim();
+  return { iconUrl: svgDataUri(svg), iconSize: [d, d] };
+}
+
 /**
  * Traffic ramp — punchy but not neon; reads well on dark basemaps.
  */
 const TRAFFIC_FLOW = {
   unknown: '#a8c8e8',
-  smooth: '#34d399',
+  smooth: '#1ca747',
   light: '#f0d030',
   moderate: '#f59e0b',
   heavy: '#f87171',
@@ -472,11 +540,12 @@ function buildIncidentGrid(incidents: NormalizedIncident[], cellDeg: number): Tr
   return [...cells.values()];
 }
 
-/** Fog only where incidents matter — skip “all clear” green bins. */
+/**
+ * A hotspot groups events the way a cluster does: any cell holding two or
+ * more events gets one, whatever their severity. Lone events never do.
+ */
 function shouldShowTrafficFog(cell: TrafficFogCell): boolean {
-  if (cell.maxSeverity >= 3) return true;
-  if (cell.count >= 4) return true;
-  return false;
+  return cell.incidentCount >= 2;
 }
 
 function fogStressRank(cell: TrafficFogCell): number {
@@ -493,9 +562,9 @@ type TrafficFogVisual = {
   coreOpacity: number;
 };
 
-function fogVisualForCell(cell: TrafficFogCell, cellDeg: number): TrafficFogVisual {
-  const base = cellDeg * METERS_PER_DEG_LAT * 0.52;
+function fogVisualForCell(cell: TrafficFogCell, cellDeg: number, zoom: number): TrafficFogVisual {
   const { maxSeverity: maxS, incidentCount: n } = cell;
+  const centerLat = cell.rowLat + cellDeg / 2;
 
   const palette =
     maxS >= 4
@@ -509,36 +578,21 @@ function fogVisualForCell(cell: TrafficFogCell, cellDeg: number): TrafficFogVisu
   const fill = palette.fill;
   const haloFill = palette.glow;
 
-  /** Wide spread so critical cells dominate the map at a glance. */
-  let radiusScale: number;
   let opacity: number;
   let coreScale: number;
   let coreOpacity: number;
 
-  if (maxS >= 4) {
-    radiusScale = 2.75 + Math.min(1.1, n * 0.18);
-    opacity = 0.46 + Math.min(0.16, n * 0.04);
-    coreScale = 0.48;
-    coreOpacity = 0.68;
-  } else if (maxS === 3) {
-    radiusScale = 1.72 + Math.min(0.72, n * 0.12);
-    opacity = 0.38 + Math.min(0.12, n * 0.03);
-    coreScale = 0.44;
-    coreOpacity = 0.56;
-  } else if (maxS === 2) {
-    radiusScale = 1.05 + Math.min(0.45, n * 0.08);
-    opacity = 0.3 + Math.min(0.08, n * 0.025);
-    coreScale = 0.4;
-    coreOpacity = 0.46;
-  } else {
-    radiusScale = 0.58 + Math.min(0.32, n * 0.06);
-    opacity = 0.24 + Math.min(0.06, n * 0.02);
-    coreScale = 0.36;
-    coreOpacity = 0.38;
-  }
+  // Size is set in SCREEN pixels, like a cluster pin, so blobs look the same
+  // at every zoom: count drives the growth, severity only the color + a nudge.
+  const sevBase = maxS >= 4 ? 1.1 : maxS === 3 ? 1.0 : 0.92;
+  const radiusPx = Math.min(58, (15 + 9 * Math.sqrt(n)) * sevBase);
+  opacity = Math.min(0.42, 0.18 + 0.045 * n + (maxS >= 3 ? 0.04 : 0));
+  coreScale = 0.42;
+  coreOpacity = Math.min(0.55, 0.3 + 0.035 * n);
 
   const haloOpacity = opacity * 0.52;
-  const radiusM = base * radiusScale;
+  const metersPerPx = (156543.03392 * Math.cos((centerLat * Math.PI) / 180)) / Math.pow(2, zoom);
+  const radiusM = radiusPx * metersPerPx;
 
   return {
     fill,
@@ -553,13 +607,8 @@ function fogVisualForCell(cell: TrafficFogCell, cellDeg: number): TrafficFogVisu
 
 /** Match default map pins (~36px); spread by severity without shrinking below readable size. */
 function severityMarkerIconSize(severity: Severity, isSelected: boolean): [number, number] {
-  const selectBump = isSelected ? 4 : 0;
-  let base: number;
-  if (severity >= 4) base = 46;
-  else if (severity === 3) base = 40;
-  else if (severity === 2) base = 36;
-  else base = 32;
-  const px = base + selectBump;
+  // Uniform size for every event; the selected one gets a slight bump.
+  const px = 36 + (isSelected ? 4 : 0);
   return [px, px];
 }
 
@@ -775,9 +824,11 @@ export default function LiveTrafficWidget({
   // Traffic flow overlay toggle — controls both the flow polylines AND the heatmap
   const [showFlow, setShowFlow] = useState(true);
   // Track whether user has searched so we can start zoomed out
-  const [hasSearched, setHasSearched] = useState(false);
+  // Traffic loads for the initial viewport right away; a search just recenters.
+  const [hasSearched, setHasSearched] = useState(true);
+  const initialMapZoom = Math.min(z, MAX_INITIAL_ZOOM);
   // Current map zoom level — drives heatmap vs markers+flow crossover
-  const [currentZoom, setCurrentZoom] = useState(z);
+  const [currentZoom, setCurrentZoom] = useState(initialMapZoom);
 
   // HERE Traffic Flow polylines for major roads (fetched when zoomed in)
   const [flowPolylines, setFlowPolylines] = useState<
@@ -814,6 +865,8 @@ export default function LiveTrafficWidget({
   const [corridorMiles, setCorridorMiles] = useState(1.0);
 
   const [zoomToLocation, setZoomToLocation] = useState<{ lat: number; lng: number; zoom?: number } | undefined>(undefined);
+  // Bumped when a route is (re)built so the map fits the whole route, traffic ribbon and all.
+  const [routeFitKey, setRouteFitKey] = useState(0);
 
   // Exit / mile marker search state
   interface ExitSearchResult {
@@ -897,6 +950,7 @@ export default function LiveTrafficWidget({
       const c = kindMarkerColor(i.kind);
       const isSelected = i.id === selectedId;
       return {
+        id: i.id,
         lat: i.lat,
         lng: i.lng,
         type: 'default' as const,
@@ -905,7 +959,9 @@ export default function LiveTrafficWidget({
         zIndexOffset: isSelected ? 10000 : i.severity * 100,
         iconUrl: incidentIconDataUri(i.kind, c),
         iconCircular: false,
-        clusterable: false,
+        // Cluster stacked incidents (duplicate closures etc.); the selected one
+        // is rendered separately with clusterable: false so it always shows.
+        clusterable: !isSelected,
         iconSize: severityMarkerIconSize(i.severity, isSelected),
         onClick: () => {
           setSelectedId(i.id);
@@ -936,7 +992,7 @@ export default function LiveTrafficWidget({
     const reqId = ++flowRequestIdRef.current;
     try {
       const z = bounds.zoom;
-      if (!Number.isFinite(z) || z < HERE_FLOW_MIN_ZOOM) {
+      if (!Number.isFinite(z)) {
         flowAbortRef.current?.abort();
         setFlowPolylines([]);
         return;
@@ -946,7 +1002,7 @@ export default function LiveTrafficWidget({
       const ac = new AbortController();
       flowAbortRef.current = ac;
 
-      const maxFeatures = z >= HERE_FLOW_FULL_CLASSES_ZOOM ? 2200 : 1400;
+      const maxFeatures = z >= HERE_FLOW_FULL_CLASSES_ZOOM ? 2200 : z >= 10 ? 1400 : 900;
       const lines = await fetchMapQuestFlowPolylinesForBounds(
         { north: bounds.north, south: bounds.south, east: bounds.east, west: bounds.west },
         { signal: ac.signal, maxLines: maxFeatures },
@@ -979,14 +1035,14 @@ export default function LiveTrafficWidget({
     if (showFlow) {
       if (flowTimerRef.current) clearTimeout(flowTimerRef.current);
       if (bounds.zoom < ZOOM_CROSSOVER) {
+        // Zoomed out: hotspots + clusters carry the signal; skip flow fetches.
         setFlowPolylines([]);
         setFlowLoading(false);
       } else {
         setFlowLoading(true);
-        const flowDelay = bounds.zoom < HERE_FLOW_FULL_CLASSES_ZOOM ? 500 : 280;
         flowTimerRef.current = setTimeout(() => {
           void fetchHereFlow(bounds);
-        }, flowDelay);
+        }, 280);
       }
     } else {
       setFlowPolylines([]);
@@ -998,29 +1054,30 @@ export default function LiveTrafficWidget({
   }, []);
 
   /** Soft overlapping “fog” blobs when zoomed out (not road-level flow lines). */
-  const trafficFogCircles = useMemo(() => {
-    if (!showFlow || mode !== 'area' || !hasSearched || showRoadFlowDetail) return [];
-    const cellDeg = TRAFFIC_FOG_CELL_DEG;
+  const trafficFog = useMemo(() => {
+    if (!showFlow || mode !== 'area' || !hasSearched || showRoadFlowDetail || currentZoom < TRAFFIC_FOG_MIN_ZOOM)
+      return { blobs: [] as TrafficFogBlob[], bubbles: [] as MQMarkerLite[], cellKeys: new Set<string>() };
+    // Grow the grouping cell as the view zooms out, the way cluster radii
+    // grow in screen space, so nearby events merge into one hotspot.
+    const cellDeg = Math.min(
+      0.26,
+      TRAFFIC_FOG_CELL_DEG * Math.pow(2, Math.max(0, (ZOOM_CROSSOVER - currentZoom) * 0.7)),
+    );
     const visible = incidents.filter((i) => severityFilter.has(i.severity));
     const cells = buildIncidentGrid(visible, cellDeg);
 
-    const blobs: {
-      lat: number;
-      lng: number;
-      radius: number;
-      color: string;
-      fillOpacity: number;
-      strokeOpacity: number;
-      strokeWeight: number;
-    }[] = [];
+    const blobs: TrafficFogBlob[] = [];
+    const bubbles: MQMarkerLite[] = [];
+    const cellKeys = new Set<string>();
 
     const activeCells = cells.filter((c) => c.count > 0 && shouldShowTrafficFog(c));
     activeCells.sort((a, b) => fogStressRank(a) - fogStressRank(b));
 
     for (const cell of activeCells) {
-      const visual = fogVisualForCell(cell, cellDeg);
+      const visual = fogVisualForCell(cell, cellDeg, currentZoom);
       const centerLat = cell.rowLat + cellDeg / 2;
       const centerLng = cell.colLng + cellDeg / 2;
+      cellKeys.add(`${Math.round(cell.rowLat / cellDeg)}:${Math.round(cell.colLng / cellDeg)}`);
 
       blobs.push({
         lat: centerLat,
@@ -1049,19 +1106,43 @@ export default function LiveTrafficWidget({
         strokeOpacity: 0,
         strokeWeight: 0,
       });
+
+      // Count bubble pinned to the blob's top-right edge (NE, at ~45°).
+      const offsetM = visual.radiusM * 0.72;
+      const dLat = offsetM / METERS_PER_DEG_LAT;
+      const dLng = offsetM / (METERS_PER_DEG_LAT * Math.max(0.2, Math.cos((centerLat * Math.PI) / 180)));
+      const bubble = fogCountBubbleIcon(cell.incidentCount);
+      bubbles.push({
+        lat: centerLat + dLat,
+        lng: centerLng + dLng,
+        type: 'default',
+        color: '#b91c1c',
+        tooltipHtml: `<b>${cell.incidentCount}</b> ${cell.incidentCount === 1 ? 'event' : 'events'} in this area`,
+        iconUrl: bubble.iconUrl,
+        iconSize: bubble.iconSize,
+        iconAnchor: [bubble.iconSize[0] / 2, bubble.iconSize[1] / 2],
+        clusterable: false,
+        zIndexOffset: 1200,
+      });
     }
-    return blobs;
-  }, [showFlow, mode, hasSearched, showRoadFlowDetail, incidents, severityFilter]);
+    return { blobs, bubbles, cellKeys };
+  }, [showFlow, mode, hasSearched, showRoadFlowDetail, incidents, severityFilter, currentZoom]);
+
+  // Zoomed out, hotspots are the whole story: only grouped events (2+) show,
+  // as blobs with a count bubble. Individual pins wait for the zoomed-in view;
+  // the selected incident is the one exception so list clicks always land.
+  const fogTakesOver = showFlow && mode === 'area' && hasSearched && !showRoadFlowDetail;
+  const areaIncidentMarkers = useMemo(() => {
+    if (!fogTakesOver) return incidentMarkers;
+    return incidentMarkers.filter((m) => m.id === selectedId);
+  }, [incidentMarkers, fogTakesOver, selectedId]);
 
   const trafficFlowMapLines = useMemo(() => {
+    // Road-level flow is the zoomed-in experience; zoomed out, the count-sized
+    // hotspots and clustered incidents carry the signal instead.
     if (!showFlow || mode !== 'area' || !showRoadFlowDetail || flowPolylines.length === 0) return [];
-    const z = currentZoom;
-    const weight = z >= 15 ? 4 : z >= 13 ? 4.5 : z >= 11 ? 5 : 6;
-    return flowPolylines.map((pl) => ({
-      ...pl,
-      weight,
-      opacity: 0.92,
-    }));
+    const weight = currentZoom >= 15 ? 4 : 4.5;
+    return flowPolylines.map((pl) => ({ ...pl, weight, opacity: 0.92 }));
   }, [flowPolylines, currentZoom, showFlow, mode, showRoadFlowDetail]);
 
   const searchExitOrMileMarker = useCallback(async (query: string) => {
@@ -1280,6 +1361,7 @@ export default function LiveTrafficWidget({
         bbox: r.bbox,
       });
       setZoomToLocation(undefined);
+      setRouteFitKey((k) => k + 1);
     } catch (e: any) {
       setRouteState({ status: 'error', message: e?.message ? String(e.message) : 'Failed to build route.' });
     }
@@ -1306,8 +1388,11 @@ export default function LiveTrafficWidget({
     if (!best) return;
     didAutoSelectRef.current = true;
     setSelectedId(best.id);
-    setZoomToLocation({ lat: best.lat, lng: best.lng, zoom: 14 });
-  }, [listBase, mode]);
+    // With a route on screen the map is fit to the whole route; don't yank it to one incident.
+    if (routeState.status !== 'ready') {
+      setZoomToLocation({ lat: best.lat, lng: best.lng, zoom: 14 });
+    }
+  }, [listBase, mode, routeState.status]);
 
   return (
     <div
@@ -1339,8 +1424,8 @@ export default function LiveTrafficWidget({
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         {/* Map (right on desktop) */}
         <div className="h-[380px] md:h-full md:flex-1 md:order-2 min-h-0 relative">
-          {/* Map-top-right controls */}
-          <div className="absolute top-3 right-3 z-[500] flex items-center gap-2">
+          {/* Map controls (bottom right) */}
+          <div className="absolute bottom-3 right-3 z-[500] flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -1360,10 +1445,8 @@ export default function LiveTrafficWidget({
               className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold shadow-sm hover:opacity-80"
               style={{
                 borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)',
-                background: showFlow
-                  ? 'var(--brand-primary)'
-                  : isDark ? 'rgba(30,41,59,0.9)' : 'rgba(255,255,255,0.92)',
-                color: showFlow ? 'white' : 'var(--text-main)',
+                background: isDark ? 'rgba(30,41,59,0.9)' : 'rgba(255,255,255,0.92)',
+                color: showFlow ? 'var(--text-main)' : 'var(--text-muted)',
                 backdropFilter: 'blur(10px)',
               }}
               aria-label="Toggle traffic flow layer"
@@ -1392,7 +1475,7 @@ export default function LiveTrafficWidget({
 
           {showFlow && mode === 'area' && hasSearched && flowLoading && showRoadFlowDetail && (
             <div
-              className="absolute top-14 right-3 z-[500] inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium shadow-md"
+              className="absolute bottom-14 right-3 z-[500] inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium shadow-md"
               style={{
                 borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)',
                 background: isDark ? 'rgba(26,35,50,0.94)' : 'rgba(255,255,255,0.96)',
@@ -1414,7 +1497,7 @@ export default function LiveTrafficWidget({
             <MapQuestMap
 
               center={initialCenterRef.current}
-              zoom={z}
+              zoom={initialMapZoom}
               darkMode={isDark}
               mapType={mapType}
               height="100%"
@@ -1427,8 +1510,9 @@ export default function LiveTrafficWidget({
                   clusterable: false,
                   zIndexOffset: 3000,
                 }] : []),
+                ...(mode === 'area' ? trafficFog.bubbles : []),
                 ...(mode === 'area'
-                  ? incidentMarkers
+                  ? areaIncidentMarkers
                   : routeState.status === 'ready'
                     ? [
                         ...(routeFromLL ? [{
@@ -1450,13 +1534,26 @@ export default function LiveTrafficWidget({
                     : (selectedId ? selectedMapMarker : [])
                 ),
               ]}
-              clusterMarkers={false}
-              circles={trafficFogCircles}
+              clusterMarkers={mode === 'area'}
+              clusterIcon={incidentClusterIconDataUri}
+              circles={trafficFog.blobs}
               polygons={[]}
               polylines={trafficFlowMapLines}
               interactive={true}
               skipPolygonFitBounds
               zoomToLocation={zoomToLocation}
+              fitBounds={
+                mode === 'route' && routeState.status === 'ready' && routeState.bbox
+                  ? {
+                      north: routeState.bbox.lat2,
+                      south: routeState.bbox.lat1,
+                      east: routeState.bbox.lng2,
+                      west: routeState.bbox.lng1,
+                      padding: 60,
+                      fitKey: routeFitKey,
+                    }
+                  : undefined
+              }
               onBoundsChange={handleBoundsChange}
               routePolyline={routeState.status === 'ready' ? routeState.polyline : undefined}
               showRoute={routeState.status === 'ready'}
@@ -1472,39 +1569,32 @@ export default function LiveTrafficWidget({
         >
           {/* Fixed controls header */}
           <div className="p-4" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-            {/* Area / Route toggle */}
-            <div
-              className="inline-flex w-full overflow-hidden rounded-lg border mb-4"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                background: 'var(--bg-panel)',
-              }}
-            >
+            {/* Area / Route picker (matches the Listing Tour / Multi-Stop segmented tabs) */}
+            <div className="flex p-1 rounded-xl gap-0.5 mb-4" style={{ background: 'var(--bg-input)' }}>
               <button
                 type="button"
                 onClick={() => setMode('area')}
-                className="flex-1 px-4 py-2.5 text-xs font-semibold hover:opacity-80 inline-flex items-center justify-center gap-2"
+                className="flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg text-[11px] font-medium transition-colors hover:opacity-80"
                 style={{
-                  background: mode === 'area' ? 'var(--brand-primary)' : 'transparent',
-                  color: mode === 'area' ? 'white' : 'var(--text-main)',
+                  background: mode === 'area' ? `${accentColor}1F` : 'transparent',
+                  color: mode === 'area' ? accentColor : 'var(--text-muted)',
                 }}
                 aria-label="Area mode"
               >
-                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
                 Area
               </button>
               <button
                 type="button"
                 onClick={() => setMode('route')}
-                className="flex-1 px-4 py-2.5 text-xs font-semibold border-l hover:opacity-80 inline-flex items-center justify-center gap-2"
+                className="flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg text-[11px] font-medium transition-colors hover:opacity-80"
                 style={{
-                  borderColor: 'var(--border-subtle)',
-                  background: mode === 'route' ? 'var(--brand-primary)' : 'transparent',
-                  color: mode === 'route' ? 'white' : 'var(--text-main)',
+                  background: mode === 'route' ? `${accentColor}1F` : 'transparent',
+                  color: mode === 'route' ? accentColor : 'var(--text-muted)',
                 }}
                 aria-label="Route mode"
               >
-                <Route className="h-3.5 w-3.5" aria-hidden="true" />
+                <Route className="w-3.5 h-3.5" aria-hidden="true" />
                 Route
               </button>
             </div>
@@ -1558,7 +1648,8 @@ export default function LiveTrafficWidget({
                       if (typeof a.lat === 'number' && typeof a.lng === 'number') {
                         setAreaCenter({ lat: a.lat, lng: a.lng });
                         setHasSearched(true);
-                        setZoomToLocation({ lat: a.lat, lng: a.lng, zoom: 13 });
+                        // Land at an overview level: hotspots first, road detail on zoom-in.
+                        setZoomToLocation({ lat: a.lat, lng: a.lng, zoom: 11 });
                         setSelectedId(null);
                         setTimeout(() => void load(), 0);
                       }
@@ -1569,7 +1660,7 @@ export default function LiveTrafficWidget({
                   <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                     {showRoadFlowDetail
                       ? 'Pan or zoom the map to update road-level traffic in view.'
-                      : 'Soft traffic heatmap from reported incidents — zoom in past level 13 for road-by-road flow.'}
+                      : 'Incident hotspots sized by activity — zoom in for road-by-road traffic flow.'}
                   </p>
                 )}
               </div>

@@ -295,6 +295,10 @@ interface MapQuestMapProps {
   accentColor?: string;
   markers?: MapMarker[];
   clusterMarkers?: boolean;
+  /** Cluster pin color; defaults to accentColor. Pass a muted tone when clusters sit over colored overlays. */
+  clusterPinColor?: string;
+  /** Custom cluster icon (e.g. a themed marker with a count bubble); wins over clusterPinColor. */
+  clusterIcon?: (count: number) => { iconUrl: string; iconSize: [number, number]; iconAnchor?: [number, number] };
   clusterRadiusPx?: number;
   circles?: MapCircle[];
   polygons?: MapPolygon[];
@@ -566,6 +570,8 @@ export default function MapQuestMap({
   accentColor = '#2563eb',
   markers = [],
   clusterMarkers = false,
+  clusterPinColor,
+  clusterIcon,
   clusterRadiusPx = 56,
   circles = [],
   polygons = [],
@@ -1224,12 +1230,15 @@ export default function MapQuestMap({
         const cx = b.sumX / b.members.length;
         const cy = b.sumY / b.members.length;
         const ll = map.unproject([cx, cy]);
-        const clusterLayout = clusterPinMarkerLayout(b.members.length, accentColor);
+        const pinColor = clusterPinColor || accentColor;
+        const clusterLayout = clusterIcon
+          ? { iconAnchor: undefined, ...clusterIcon(b.members.length) }
+          : clusterPinMarkerLayout(b.members.length, pinColor);
         out.push({
           lat: ll.lat,
           lng: ll.lng,
           type: 'default',
-          color: accentColor,
+          color: pinColor,
           label: `${b.members.length} events`,
           iconUrl: clusterLayout.iconUrl,
           iconCircular: false,
@@ -1471,6 +1480,8 @@ export default function MapQuestMap({
     mapReady,
     basemapEpoch,
     clusterMarkers,
+    clusterPinColor,
+    clusterIcon,
     clusterRadiusPx,
     mapAnchoredMarkers,
     clusterMarkers ? viewRevision : 0,
