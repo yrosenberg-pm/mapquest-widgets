@@ -1987,10 +1987,21 @@ export default function MapQuestMap({
     }
 
     const displayPolyline = resolvedRoutePolyline;
+    let polylineFingerprint = displayPolyline?.length ?? 0;
+    if (displayPolyline && displayPolyline.length > 0) {
+      const step = Math.max(1, Math.floor(displayPolyline.length / 16));
+      for (let i = 0; i < displayPolyline.length; i += step) {
+        polylineFingerprint =
+          (Math.imul(polylineFingerprint, 31) +
+            Math.round(displayPolyline[i].lat * 1e4) +
+            Math.round(displayPolyline[i].lng * 1e4)) |
+          0;
+      }
+    }
     const routeLayerSignature = [
       showRoute ? 1 : 0,
       activeRouteSegments?.map((s) => `${s.color}:${s.coords?.length ?? 0}`).join(';') ?? 'none',
-      displayPolyline?.length ?? 0,
+      polylineFingerprint,
       transitSegments?.length ?? 0,
       highlightedSegment ?? 'n',
       flowRibbonLoading ? 1 : 0,

@@ -146,6 +146,87 @@ function projectStopsOntoPolyline(polyline: LatLng[], stops: LatLng[]): number[]
   return indexes;
 }
 
+/** Swap one stop-to-stop portion of a route shape for a newly calculated path. */
+export function replacePolylineSegment(
+  polyline: LatLng[],
+  stops: LatLng[],
+  segmentIndex: number,
+  replacement: LatLng[],
+): LatLng[] {
+  if (replacement.length < 2) return polyline;
+  if (polyline.length < 2 || stops.length < 2 || segmentIndex < 0 || segmentIndex >= stops.length - 1) {
+    return replacement;
+  }
+  const indexes = projectStopsOntoPolyline(polyline, stops);
+  const start = indexes[segmentIndex];
+  const end = indexes[segmentIndex + 1];
+  return [...polyline.slice(0, start), ...replacement, ...polyline.slice(end + 1)];
+}
+
+/**
+ * Replace the colored pieces that cover one stop-to-stop portion and keep the
+ * colors on the rest of the route.
+ */
+export function spliceColoredRouteSegments<T extends { coords: LatLng[] }>(
+  segments: T[],
+  polyline: LatLng[],
+  stops: LatLng[],
+  segmentIndex: number,
+  replacement: T[],
+): T[] {
+  if (replacement.length === 0) return segments;
+  if (
+    segments.length === 0 ||
+    polyline.length < 2 ||
+    stops.length < 2 ||
+    segmentIndex < 0 ||
+    segmentIndex >= stops.length - 1
+  ) {
+    return replacement;
+  }
+
+  const flat: { seg: number; local: number }[] = [];
+  segments.forEach((seg, segIndex) => {
+    seg.coords.forEach((pt, local) => {
+      if (local === 0 && flat.length > 0) {
+        const prev = flat[flat.length - 1];
+        const prevPt = segments[prev.seg].coords[prev.local];
+        if (prevPt.lat === pt.lat && prevPt.lng === pt.lng) return;
+      }
+      flat.push({ seg: segIndex, local });
+    });
+  });
+  if (flat.length < 2) return replacement;
+
+  const flatPoints = flat.map((p) => segments[p.seg].coords[p.local]);
+  const aligned = flat.length === polyline.length ? polyline : flatPoints;
+  const indexes = projectStopsOntoPolyline(aligned, stops);
+  const start = indexes[segmentIndex];
+  const end = indexes[segmentIndex + 1];
+  if (end < start) return replacement;
+
+  const take = (from: number, to: number): T[] => {
+    const out: T[] = [];
+    let current: T | null = null;
+    let currentSeg = -1;
+    for (let i = from; i < to; i++) {
+      const piece = flat[i];
+      if (!piece) continue;
+      const pt = segments[piece.seg].coords[piece.local];
+      if (!current || currentSeg !== piece.seg) {
+        current = { ...segments[piece.seg], coords: [pt] };
+        currentSeg = piece.seg;
+        out.push(current);
+      } else {
+        current.coords.push(pt);
+      }
+    }
+    return out.filter((s) => s.coords.length >= 2);
+  };
+
+  return [...take(0, start + 1), ...replacement, ...take(end, flat.length)];
+}
+
 /** Portion of a route shape that runs from stops[segmentIndex] to the next stop. */
 export function slicePolylineBetweenStops(
   polyline: LatLng[],

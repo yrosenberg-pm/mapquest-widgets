@@ -9,7 +9,7 @@ import {
   MapPin, Timer, TrendingDown, List, ArrowRight,
   Edit3, CornerDownRight, Waypoints, Calendar
 } from 'lucide-react';
-import { geocode, getMultiStopDirections, reverseGeocode, searchPlaces, optimizeRoute, postRouteMatrixAllToAll } from '@/lib/mapquest';
+import { geocode, getDirections, getMultiStopDirections, reverseGeocode, searchPlaces, optimizeRoute, postRouteMatrixAllToAll } from '@/lib/mapquest';
 import { buildOfficialTrafficSegmentsFromDirectionsResult } from '@/lib/mapquestTrafficFlow';
 import type { TrafficRouteSegment } from '@/lib/truckRouteTrafficSegments';
 import { markerPinColorForIndex, numberedPinIconDataUri } from '@/lib/mapMarkerIcons';
@@ -21,6 +21,19 @@ import { resolveMapCenter, type DemoMapProps } from '@/lib/demo/mapDefaults';
 import { getFiftyStopDemo, getFiveStopDemo, type MultiStopDemoSeed } from '@/lib/demo/multiStopDemoStops';
 import { DEFAULT_DEMO_REGION_ID } from '@/lib/demo/demoRegions';
 import { prismWidgetThemeProps } from '@/lib/widgetShellTheme';
+import { replacePolylineSegment, spliceColoredRouteSegments } from '@/lib/maplibre/geo';
+
+type SegmentRouteSettings = {
+  routeType: 'fastest' | 'shortest';
+  avoidHighways: boolean;
+  avoidTolls: boolean;
+};
+
+const DEFAULT_SEGMENT_SETTINGS: SegmentRouteSettings = {
+  routeType: 'fastest',
+  avoidHighways: false,
+  avoidTolls: false,
+};
 
 /** Use MapQuest Optimized Route API instead of local matrix search. */
 const OPTIMIZE_API_THRESHOLD = 10;
@@ -211,11 +224,9 @@ export default function MultiStopPlanner({
   const [copySuccess, setCopySuccess] = useState(false);
   const [selectedRouteType, setSelectedRouteType] = useState<'fastest' | 'shortest' | 'balanced'>('fastest');
   const [sidebarView, setSidebarView] = useState<'stops' | 'route' | 'segments'>('stops');
-  const [segmentSettings, setSegmentSettings] = useState<Record<number, { 
-    routeType: 'fastest' | 'shortest'; 
-    avoidHighways: boolean; 
-    avoidTolls: boolean;
-  }>>({});
+  const [segmentSettings, setSegmentSettings] = useState<Record<number, SegmentRouteSettings>>({});
+  const [segmentRoutingIndex, setSegmentRoutingIndex] = useState<number | null>(null);
+  const segmentRequestRef = useRef(0);
   const [highlightedSegment, setHighlightedSegment] = useState<number | null>(null);
   const [showDeparturePicker, setShowDeparturePicker] = useState(false);
   const [openWindowStopId, setOpenWindowStopId] = useState<string | null>(null);
@@ -551,6 +562,7 @@ export default function MultiStopPlanner({
       if (!result) throw new Error('Could not calculate route');
 
       setRouteResult(result);
+      setSegmentSettings({});
       if (!originalRoute) setOriginalRoute({ distance: result.totalDistance, time: result.totalTime });
       calculateETAs(geocodedStops, result);
       // Don't auto-switch tabs - let user control their view
@@ -991,6 +1003,100 @@ export default function MultiStopPlanner({
   };
 
   const validStops = stops.filter(s => s.lat && s.lng);
+
+  const applySegmentRouteOption = async (index: number, next: SegmentRouteSettings) => {
+    const current = { ...DEFAULT_SEGMENT_SETTINGS, ...segmentSettings[index] };
+    if (
+      current.routeType === next.routeType &&
+      current.avoidHighways === next.avoidHighways &&
+      current.avoidTolls === next.avoidTolls
+    ) {
+      return;
+    }
+    setSegmentSettings((prev) => ({ ...prev, [index]: next }));
+    const from = validStops[index];
+    const to = validStops[index + 1];
+    const shape = routeResult?.shapePoints;
+    if (!from?.lat || !from.lng || !to?.lat || !to.lng || !shape || shape.length < 2 || !routeResult) {
+      return;
+    }
+
+    const requestId = ++segmentRequestRef.current;
+    setSegmentRoutingIndex(index);
+    setError(null);
+    try {
+      const directions = await getDirections(
+        `${from.lat},${from.lng}`,
+        `${to.lat},${to.lng}`,
+        next.routeType,
+        departureTime,
+        { avoidTolls: next.avoidTolls, avoidHighways: next.avoidHighways },
+      );
+      if (requestId !== segmentRequestRef.current) return;
+      if (!directions?.shapePoints || directions.shapePoints.length < 2) {
+        setSegmentSettings((prev) => ({ ...prev, [index]: current }));
+        setError('No route for those options. This segment was left unchanged.');
+        return;
+      }
+
+      const stopPoints = validStops.map((s) => ({ lat: s.lat!, lng: s.lng! }));
+      const shapePoints = replacePolylineSegment(
+        shape,
+        stopPoints,
+        index,
+        directions.shapePoints,
+      );
+      const expectedTime = directions.distance * 2;
+      let trafficCondition: LegInfo['trafficCondition'] = 'light';
+      if (directions.time > expectedTime * 1.3) trafficCondition = 'heavy';
+      else if (directions.time > expectedTime * 1.1) trafficCondition = 'moderate';
+      const legs = routeResult.legs.map((leg, i) =>
+        i === index
+          ? {
+              ...leg,
+              distance: directions.distance,
+              time: directions.time,
+              trafficCondition,
+              routeType: next.routeType,
+              avoidHighways: next.avoidHighways,
+              avoidTolls: next.avoidTolls,
+            }
+          : leg,
+      );
+      const replacementTraffic = buildOfficialTrafficSegmentsFromDirectionsResult({
+        shapePoints: directions.shapePoints,
+        maneuverIndexes: directions.maneuverIndexes,
+        legs: directions.legs,
+        timeSeconds: directions.timeSeconds,
+        realTimeSeconds: directions.realTimeSeconds,
+      });
+      const nextResult: RouteResult = {
+        ...routeResult,
+        legs,
+        shapePoints,
+        totalDistance: legs.reduce((sum, leg) => sum + leg.distance, 0),
+        totalTime: legs.reduce((sum, leg) => sum + leg.time, 0),
+        legIndexes: undefined,
+        trafficSegments: spliceColoredRouteSegments(
+          routeResult.trafficSegments ?? [],
+          shape,
+          stopPoints,
+          index,
+          replacementTraffic,
+        ),
+      };
+      setRouteResult(nextResult);
+      setHighlightedSegment(index);
+      calculateETAs(stops, nextResult);
+    } catch (err) {
+      if (requestId !== segmentRequestRef.current) return;
+      setSegmentSettings((prev) => ({ ...prev, [index]: current }));
+      setError(err instanceof Error ? err.message : 'Could not update that segment');
+    } finally {
+      if (requestId === segmentRequestRef.current) setSegmentRoutingIndex(null);
+    }
+  };
+
   const stopCoordKey = validStops.map((s) => `${s.lat},${s.lng}`).join('|');
   const routeTotals = (() => {
     const driveTime = routeResult?.totalTime ?? 0;
@@ -1501,12 +1607,8 @@ export default function MultiStopPlanner({
                         const toStop = validStops[index + 1];
                         const fromSeq = fromStop ? listStopSequenceNumber(stops, fromStop) : index + 1;
                         const toSeq = toStop ? listStopSequenceNumber(stops, toStop) : index + 2;
-                        const defaultSettings = { 
-                          routeType: 'fastest' as const, 
-                          avoidHighways: false, 
-                          avoidTolls: false,
-                        };
-                        const settings = { ...defaultSettings, ...segmentSettings[index] };
+                        const settings = { ...DEFAULT_SEGMENT_SETTINGS, ...segmentSettings[index] };
+                        const segmentBusy = segmentRoutingIndex === index;
                         
                         const isHighlighted = highlightedSegment === index;
                         
@@ -1570,7 +1672,8 @@ export default function MultiStopPlanner({
                                     Viewing
                                   </span>
                                 )}
-                                <span className="ml-auto text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                                <span className="ml-auto text-[10px] font-medium inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+                                  {segmentBusy && <Loader2 className="w-3 h-3 animate-spin" aria-hidden />}
                                   {leg.distance.toFixed(1)} mi · {formatTime(leg.time)}
                                 </span>
                               </div>
@@ -1639,11 +1742,9 @@ export default function MultiStopPlanner({
                                 {/* Route Type */}
                                 <div className="flex gap-1">
                                   <button
-                                    onClick={() => setSegmentSettings(prev => ({ 
-                                      ...prev, 
-                                      [index]: { ...settings, routeType: 'fastest' } 
-                                    }))}
-                                    className="flex-1 px-2 py-1.5 rounded-lg text-[10px] font-medium transition-all hover:opacity-80"
+                                    disabled={segmentRoutingIndex !== null}
+                                    onClick={() => applySegmentRouteOption(index, { ...settings, routeType: 'fastest' })}
+                                    className="flex-1 px-2 py-1.5 rounded-lg text-[10px] font-medium transition-all hover:opacity-80 disabled:opacity-60"
                                     style={{
                                       background: settings.routeType === 'fastest' ? `${accentColor}15` : 'var(--bg-panel)',
                                       border: `1px solid ${settings.routeType === 'fastest' ? accentColor : 'var(--border-subtle)'}`,
@@ -1653,11 +1754,9 @@ export default function MultiStopPlanner({
                                     Fastest
                                   </button>
                                   <button
-                                    onClick={() => setSegmentSettings(prev => ({ 
-                                      ...prev, 
-                                      [index]: { ...settings, routeType: 'shortest' } 
-                                    }))}
-                                    className="flex-1 px-2 py-1.5 rounded-lg text-[10px] font-medium transition-all hover:opacity-80"
+                                    disabled={segmentRoutingIndex !== null}
+                                    onClick={() => applySegmentRouteOption(index, { ...settings, routeType: 'shortest' })}
+                                    className="flex-1 px-2 py-1.5 rounded-lg text-[10px] font-medium transition-all hover:opacity-80 disabled:opacity-60"
                                     style={{
                                       background: settings.routeType === 'shortest' ? `${accentColor}15` : 'var(--bg-panel)',
                                       border: `1px solid ${settings.routeType === 'shortest' ? accentColor : 'var(--border-subtle)'}`,
@@ -1671,11 +1770,9 @@ export default function MultiStopPlanner({
                                 {/* Avoid Options */}
                                 <div className="flex gap-2">
                                   <button
-                                    onClick={() => setSegmentSettings(prev => ({ 
-                                      ...prev, 
-                                      [index]: { ...settings, avoidHighways: !settings.avoidHighways } 
-                                    }))}
-                                    className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[10px] font-medium transition-all hover:opacity-80"
+                                    disabled={segmentRoutingIndex !== null}
+                                    onClick={() => applySegmentRouteOption(index, { ...settings, avoidHighways: !settings.avoidHighways })}
+                                    className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[10px] font-medium transition-all hover:opacity-80 disabled:opacity-60"
                                     style={{
                                       background: settings.avoidHighways ? '#ef444415' : 'var(--bg-panel)',
                                       border: `1px solid ${settings.avoidHighways ? '#ef4444' : 'var(--border-subtle)'}`,
@@ -1686,11 +1783,9 @@ export default function MultiStopPlanner({
                                     Avoid Highways
                                   </button>
                                   <button
-                                    onClick={() => setSegmentSettings(prev => ({ 
-                                      ...prev, 
-                                      [index]: { ...settings, avoidTolls: !settings.avoidTolls } 
-                                    }))}
-                                    className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[10px] font-medium transition-all hover:opacity-80"
+                                    disabled={segmentRoutingIndex !== null}
+                                    onClick={() => applySegmentRouteOption(index, { ...settings, avoidTolls: !settings.avoidTolls })}
+                                    className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[10px] font-medium transition-all hover:opacity-80 disabled:opacity-60"
                                     style={{
                                       background: settings.avoidTolls ? '#f59e0b15' : 'var(--bg-panel)',
                                       border: `1px solid ${settings.avoidTolls ? '#f59e0b' : 'var(--border-subtle)'}`,
@@ -2066,17 +2161,47 @@ export default function MultiStopPlanner({
             )}
             
             <div className="flex gap-3">
-              <button
-                onClick={calculateRoute}
-                disabled={loading || optimizing || stops.filter(s => s.address.trim()).length < 2}
-                className="prism-btn prism-btn-primary flex-1 py-3 text-sm hover:brightness-110 transition-all"
-                style={{ background: accentColor }}
+              <div
+                className={`h-11 min-w-0 flex-1 ${loading || optimizing || stops.filter(s => s.address.trim()).length < 2 ? 'opacity-50' : ''}`}
+                style={{ position: 'relative' }}
               >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation className="w-4 h-4" />}
-                <span className="ml-2">
+                <button
+                  type="button"
+                  onClick={calculateRoute}
+                  disabled={loading || optimizing || stops.filter(s => s.address.trim()).length < 2}
+                  className="rounded-[10px] hover:brightness-110 transition-all"
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    left: 0,
+                    background: accentColor,
+                    border: 0,
+                    padding: 0,
+                    appearance: 'none',
+                    WebkitAppearance: 'none',
+                  }}
+                  aria-label={loading ? 'Calculating' : routeResult ? 'Recalculate' : 'Get Route'}
+                />
+                <span
+                  className="pointer-events-none text-sm font-semibold text-white"
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    left: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                  }}
+                >
+                  {loading ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <Navigation className="w-4 h-4 shrink-0" />}
                   {loading ? 'Calculating...' : routeResult ? 'Recalculate' : 'Get Route'}
                 </span>
-              </button>
+              </div>
               
               {routeResult && validStops.length >= 3 && (
                 <button

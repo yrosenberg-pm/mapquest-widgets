@@ -513,6 +513,15 @@ export interface DirectionsResult {
 export interface GetDirectionsOptions {
   /** When true, asks MapQuest to try to avoid toll roads (`avoids=Toll Road`). */
   avoidTolls?: boolean;
+  /** When true, asks MapQuest to try to avoid limited-access highways (`avoids=Limited Access`). */
+  avoidHighways?: boolean;
+}
+
+function mapQuestAvoidsParam(options?: GetDirectionsOptions): string | undefined {
+  const avoids: string[] = [];
+  if (options?.avoidTolls) avoids.push('Toll Road');
+  if (options?.avoidHighways) avoids.push('Limited Access');
+  return avoids.length > 0 ? avoids.join(',') : undefined;
 }
 
 export async function getDirections(
@@ -532,9 +541,8 @@ export async function getDirections(
       fullShape: 'true',
     });
 
-    if (options?.avoidTolls) {
-      params.set('avoids', 'Toll Road');
-    }
+    const avoids = mapQuestAvoidsParam(options);
+    if (avoids) params.set('avoids', avoids);
     
     // Add departure time for traffic predictions
     if (departureTime && departureTime !== 'now') {
@@ -623,9 +631,8 @@ export async function getMultiStopDirections(
     for (let i = 1; i < locations.length; i++) {
       params.append('to', `${locations[i].lat},${locations[i].lng}`);
     }
-    if (options?.avoidTolls) {
-      params.set('avoids', 'Toll Road');
-    }
+    const avoids = mapQuestAvoidsParam(options);
+    if (avoids) params.set('avoids', avoids);
     if (departureTime && departureTime !== 'now') {
       params.set('timeType', '1');
       const dt = departureTime;
