@@ -9,6 +9,13 @@ const SEARCH_V2_RADIUS = 'https://www.mapquestapi.com/search/v2/radius';
 const SEARCH_V5_PREDICTION = 'https://www.mapquestapi.com/search/v5/prediction';
 const SEARCH_V5_PLACE = 'https://www.mapquestapi.com/search/v5/place';
 
+/**
+ * Short-lived cache for the high-churn traffic endpoints. Per server instance;
+ * stale entries are only served when MapQuest answers 429.
+ */
+const trafficProxyCache = new Map<string, { ts: number; data: unknown }>();
+const TRAFFIC_PROXY_TTL_MS = 45_000;
+
 const ENDPOINTS: Record<string, string> = {
   geocoding: 'https://www.mapquestapi.com/geocoding/v1/address',
   reverse: 'https://www.mapquestapi.com/geocoding/v1/reverse',
@@ -592,9 +599,30 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Unknown endpoint' }, { status: 400 });
     }
 
+    // Traffic endpoints are hit on every pan/zoom and MapQuest rate-limits
+    // them (429), so serve from a short in-memory cache and fall back to
+    // stale data when rate-limited instead of failing the widget.
+    const cacheable = endpoint === 'traffic' || endpoint === 'trafficflow';
+    if (cacheable) {
+      const hit = trafficProxyCache.get(url);
+      if (hit && Date.now() - hit.ts < TRAFFIC_PROXY_TTL_MS) {
+        return NextResponse.json(hit.data, {
+          headers: { 'Cache-Control': 'public, max-age=30', 'X-Proxy-Cache': 'HIT' },
+        });
+      }
+    }
+
     const response = await fetch(url, options);
     
     if (!response.ok) {
+      if (cacheable && response.status === 429) {
+        const stale = trafficProxyCache.get(url);
+        if (stale) {
+          return NextResponse.json(stale.data, {
+            headers: { 'Cache-Control': 'public, max-age=15', 'X-Proxy-Cache': 'STALE' },
+          });
+        }
+      }
       const errorText = await response.text();
       console.error(`MapQuest API error: ${response.status}`, errorText);
       console.error(`[API] Failed URL: ${url}`);
@@ -605,6 +633,13 @@ export async function GET(request: NextRequest) {
     }
 
     const data = await response.json();
+    if (cacheable) {
+      trafficProxyCache.set(url, { ts: Date.now(), data });
+      if (trafficProxyCache.size > 300) {
+        const byAge = [...trafficProxyCache.entries()].sort((a, b) => a[1].ts - b[1].ts);
+        for (const [k] of byAge.slice(0, 100)) trafficProxyCache.delete(k);
+      }
+    }
 
     // Log optimizedroute responses for debugging
     if (endpoint === 'optimizedroute') {

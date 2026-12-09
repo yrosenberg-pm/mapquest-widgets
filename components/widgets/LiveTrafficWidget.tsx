@@ -283,14 +283,30 @@ function normalizeIncidents(raw: any[], center: { lat: number; lng: number }): N
   return out;
 }
 
+/**
+ * Snap a bbox outward to a coarse grid so a small pan or zoom reuses the same
+ * request (cache hit client- and server-side) instead of a fresh MapQuest call.
+ */
+function quantizeBboxOutward(b: { lat1: number; lng1: number; lat2: number; lng2: number }, step = 0.02) {
+  const lo = (v: number) => Number((Math.floor(v / step) * step).toFixed(4));
+  const hi = (v: number) => Number((Math.ceil(v / step) * step).toFixed(4));
+  return {
+    lat1: b.lat1 >= b.lat2 ? hi(b.lat1) : lo(b.lat1),
+    lat2: b.lat1 >= b.lat2 ? lo(b.lat2) : hi(b.lat2),
+    lng1: b.lng1 >= b.lng2 ? hi(b.lng1) : lo(b.lng1),
+    lng2: b.lng1 >= b.lng2 ? lo(b.lng2) : hi(b.lng2),
+  };
+}
+
 async function fetchIncidentsByBbox(opts: {
   centerForDistance: { lat: number; lng: number };
   bbox: { lat1: number; lng1: number; lat2: number; lng2: number };
   filters: string[];
   cacheTtlMs: number;
 }): Promise<{ incidents: NormalizedIncident[]; ts: number }> {
+  const bbox = quantizeBboxOutward(opts.bbox);
   const key = JSON.stringify({
-    bbox: [opts.bbox.lat1, opts.bbox.lng1, opts.bbox.lat2, opts.bbox.lng2],
+    bbox: [bbox.lat1, bbox.lng1, bbox.lat2, bbox.lng2],
     filters: opts.filters,
   });
 
@@ -303,12 +319,18 @@ async function fetchIncidentsByBbox(opts: {
   url.searchParams.set('endpoint', 'traffic');
   url.searchParams.set(
     'boundingBox',
-    `${opts.bbox.lat1},${opts.bbox.lng1},${opts.bbox.lat2},${opts.bbox.lng2}`,
+    `${bbox.lat1},${bbox.lng1},${bbox.lat2},${bbox.lng2}`,
   );
   url.searchParams.set('filters', opts.filters.join(','));
 
   const res = await fetch(url.toString());
-  if (!res.ok) throw new Error(`Traffic incidents request failed (${res.status})`);
+  if (!res.ok) {
+    // Rate-limited? Serve the stale cache rather than blanking the widget.
+    if (res.status === 429 && cached) {
+      return { incidents: cached.incidents, ts: cached.ts };
+    }
+    throw new Error(`Traffic incidents request failed (${res.status})`);
+  }
   const json: any = await res.json();
   const incidentsRaw = Array.isArray(json?.incidents) ? json.incidents : Array.isArray(json?.results) ? json.results : [];
   const incidents = normalizeIncidents(incidentsRaw, opts.centerForDistance);
@@ -1236,13 +1258,31 @@ export default function LiveTrafficWidget({
       setIncidents(r.incidents);
       setLastUpdated(r.ts || Date.now());
     } catch (e: any) {
-      setError(e?.message ? String(e.message) : 'Failed to load traffic data.');
+      const msg = e?.message ? String(e.message) : 'Failed to load traffic data.';
+      if (/\(429\)/.test(msg)) {
+        // Rate-limited upstream: keep what's on screen and retry once it cools off.
+        setError(incidents.length > 0 ? null : 'Traffic service is busy — retrying shortly…');
+        if (!rateLimitRetryRef.current) {
+          rateLimitRetryRef.current = window.setTimeout(() => {
+            rateLimitRetryRef.current = null;
+            void loadRef.current();
+          }, 20_000);
+        }
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
       // Fade “refresh” state out a beat later so the transition feels intentional.
       window.setTimeout(() => setRefreshing(false), 250);
     }
   }
+
+  // One-shot retry timer for upstream 429s.
+  const rateLimitRetryRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (rateLimitRetryRef.current) window.clearTimeout(rateLimitRetryRef.current);
+  }, []);
 
   // Keep a stable ref so the debounced viewport handler always calls the latest version
   const loadRef = useRef(load);
