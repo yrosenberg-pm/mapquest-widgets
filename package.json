@@ -1,6 +1,6 @@
 {
   "name": "mapquest-widgets",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/copy-maplibre-worker.mjs",

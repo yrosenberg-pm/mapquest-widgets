@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Settings, X, Check, Sun, Moon, Palette, Type, Square, Building2, Link2, Loader2, Menu, ChevronDown, ChevronLeft, ChevronRight, Navigation, Route, Waypoints, Truck, AlertTriangle, CloudSun, Clock, MapPin, Package, ShoppingBag, BatteryCharging, Bike, Coffee, Train, ParkingCircle, Hammer, HardHat, LandPlot, DollarSign, House, Search, Combine, Hexagon, Paintbrush, Network, ScanEye, Store, RotateCcw, LucideIcon } from 'lucide-react';
 import { GalleryChromeProvider } from '@/lib/gallery/GalleryChromeContext';
+import { version as appVersion } from '../package.json';
 import { customRouteGalleryWaypoints } from '@/lib/gallery/customRouteGalleryDemo';
 import {
   StarbucksFinder,
@@ -1348,7 +1349,7 @@ function HomeContent() {
 
             <div className="flex flex-1 min-h-0 overflow-hidden">
               {/* Sidebar */}
-              <div className={`w-48 flex-shrink-0 p-2 border-r overflow-y-auto ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
+              <div className={`w-48 flex-shrink-0 p-2 border-r overflow-y-auto flex flex-col ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
                 {[
                   { id: 'theme', icon: Sun, label: 'Theme' },
                   { id: 'location', icon: MapPin, label: 'Location' },
@@ -1370,6 +1371,9 @@ function HomeContent() {
                     {tab.label}
                   </button>
                 ))}
+                <span className={`mt-auto px-3 pt-4 pb-1 text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+                  v{appVersion}
+                </span>
               </div>
 
               {/* Content */}
