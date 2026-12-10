@@ -5,7 +5,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   MapPin, Navigation, Loader2, ChevronRight, ChevronLeft, ChevronDown, ChevronUp,
   ShoppingCart, Utensils, Coffee, Trees, Dumbbell, GraduationCap, Pill, Building2,
-  Bus, LucideIcon, MessageCircle, Send, X, Sparkles, CornerDownLeft,
+  Bus, LucideIcon,
   HeartPulse, Baby, Dog, Store, Wine, Zap, Footprints, Briefcase, BatteryCharging, Bike, Car
 } from 'lucide-react';
 import { geocode, fetchNtpoisPlacePool, getDirections } from '@/lib/mapquest';
@@ -152,54 +152,70 @@ const categoryConfigs: Record<string, CategoryConfig> = {
 };
 
 const categoryColors: Record<string, string> = {
-  grocery: '#8b5cf6',
-  restaurant: '#ef4444',
-  coffee: '#f59e0b',
-  shopping: '#f97316',
-  pharmacy: '#06b6d4',
-  banks: '#3b82f6',
-  parks: '#10b981',
-  fitness: '#ec4899',
+  // One distinct hue per category (600-weight for white-icon contrast);
+  // the four old near-identical purples are split across teal/indigo/violet/fuchsia.
+  grocery: '#0d9488',
+  restaurant: '#e11d48',
+  coffee: '#b45309',
+  shopping: '#ea580c',
+  pharmacy: '#0891b2',
+  banks: '#2563eb',
+  parks: '#16a34a',
+  fitness: '#db2777',
   nightlife: '#7c3aed',
-  petFriendly: '#a855f7',
+  petFriendly: '#c026d3',
   healthcare: '#dc2626',
-  schools: '#6366f1',
+  schools: '#4f46e5',
   daycare: '#f472b6',
-  publicTransit: '#0ea5e9',
-  evCharging: '#16a34a',
+  publicTransit: '#0284c7',
+  evCharging: '#65a30d',
 };
 
 const CATEGORY_ICON_SVG: Record<string, string> = {
-  grocery: '<path d="M9 9h1l1 5h6l1-4H11" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="16" r=".9" fill="white"/><circle cx="16" cy="16" r=".9" fill="white"/>',
-  restaurant: '<path d="M11 8v4a2 2 0 004 0V8M13 12v6M17 8v8M17 8a2 2 0 01-.5 4" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  coffee: '<path d="M10 9h6v5a3 3 0 01-3 3h0a3 3 0 01-3-3V9zM16 10h1a2 2 0 010 4h-1M10 19h6" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  shopping: '<path d="M9 10l1-3h6l1 3M9 10h8l-.7 7H9.7L9 10z" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="13" y1="13" x2="13" y2="15" stroke="white" stroke-width="1.5" stroke-linecap="round"/>',
-  pharmacy: '<path d="M13 9v8M9 13h8" stroke="white" stroke-width="2.5" stroke-linecap="round"/>',
-  banks: '<path d="M13 8l-5 3h10l-5-3zM9 12v5M13 12v5M17 12v5M8 17h10" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  parks: '<path d="M13 7l-4 6h8l-4-6zM13 11l-3 5h6l-3-5z" fill="none" stroke="white" stroke-width="1.4" stroke-linejoin="round"/><line x1="13" y1="16" x2="13" y2="19" stroke="white" stroke-width="1.5"/>',
-  fitness: '<path d="M8 13h10M10 10v6M16 10v6" stroke="white" stroke-width="2" stroke-linecap="round"/>',
-  nightlife: '<path d="M10 8h6l-2.5 4v3h-1v-3L10 8zM11 18h4" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  petFriendly: '<circle cx="10.5" cy="9.5" r="1.3" fill="white"/><circle cx="15.5" cy="9.5" r="1.3" fill="white"/><circle cx="8.5" cy="13" r="1.3" fill="white"/><circle cx="17.5" cy="13" r="1.3" fill="white"/><ellipse cx="13" cy="16" rx="2.5" ry="2" fill="white"/>',
-  healthcare: '<path d="M13 9c-1.2-1.8-3.5-2-4.5-.5s-.3 4.2 4.5 8c4.8-3.8 5.5-6.5 4.5-8s-3.3-1.3-4.5.5z" fill="white" fill-opacity="0.9" stroke="white" stroke-width="1"/>',
-  schools: '<path d="M13 8l-6 3.5 6 3.5 6-3.5L13 8z" fill="none" stroke="white" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 13v3.5l3 2 3-2V13" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  daycare: '<circle cx="13" cy="10" r="2.5" fill="none" stroke="white" stroke-width="1.5"/><path d="M9.5 19v-2a3.5 3.5 0 017 0v2" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round"/>',
-  publicTransit: '<rect x="9" y="8" width="8" height="10" rx="2" fill="none" stroke="white" stroke-width="1.5"/><line x1="9" y1="14" x2="17" y2="14" stroke="white" stroke-width="1.5"/><circle cx="11" cy="16.5" r=".8" fill="white"/><circle cx="15" cy="16.5" r=".8" fill="white"/>',
-  evCharging: '<path d="M15 8l-4.5 6H13l-.5 4L17 12h-2.5L15 8z" fill="white" fill-opacity="0.9" stroke="white" stroke-width=".8" stroke-linejoin="round"/>',
+  // Inner SVG of the matching lucide-react icon (24x24 viewBox), so map pins
+  // show exactly the same glyph as the category rows in the panel.
+  grocery: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
+  restaurant: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
+  coffee: '<path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/>',
+  shopping: '<path d="M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"/><path d="M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"/><path d="M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"/>',
+  pharmacy: '<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>',
+  banks: '<path d="M10 12h4"/><path d="M10 8h4"/><path d="M14 21v-3a2 2 0 0 0-4 0v3"/><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"/><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/>',
+  parks: '<path d="M10 10v.2A3 3 0 0 1 8.9 16H5a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0Z"/><path d="M7 16v6"/><path d="M13 19v3"/><path d="M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5"/>',
+  fitness: '<path d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z"/><path d="m2.5 21.5 1.4-1.4"/><path d="m20.1 3.9 1.4-1.4"/><path d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z"/><path d="m9.6 14.4 4.8-4.8"/>',
+  nightlife: '<path d="M8 22h8"/><path d="M7 10h10"/><path d="M12 15v7"/><path d="M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H9c-1.5 4-2 6-2 8a5 5 0 0 0 5 5Z"/>',
+  petFriendly: '<path d="M11.25 16.25h1.5L12 17z"/><path d="M16 14v.5"/><path d="M4.42 11.247A13.152 13.152 0 0 0 4 14.556C4 18.728 7.582 21 12 21s8-2.272 8-6.444a11.702 11.702 0 0 0-.493-3.309"/><path d="M8 14v.5"/><path d="M8.5 8.5c-.384 1.05-1.083 2.028-2.344 2.5-1.931.722-3.576-.297-3.656-1-.113-.994 1.177-6.53 4-7 1.923-.321 3.651.845 3.651 2.235A7.497 7.497 0 0 1 14 5.277c0-1.39 1.844-2.598 3.767-2.277 2.823.47 4.113 6.006 4 7-.08.703-1.725 1.722-3.656 1-1.261-.472-1.855-1.45-2.239-2.5"/>',
+  healthcare: '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
+  schools: '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+  daycare: '<path d="M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5"/><path d="M15 12h.01"/><path d="M19.38 6.813A9 9 0 0 1 20.8 10.2a2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1"/><path d="M9 12h.01"/>',
+  publicTransit: '<path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>',
+  evCharging: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
 };
 
 /** Circular map pins (same language as Coffee Shop Finder). */
+/** Darken a #rrggbb color by the given factor (0-1) for the selected-pin emphasis. */
+function darkenHex(hex: string, factor = 0.28): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const ch = (v: number) => Math.max(0, Math.round(v * (1 - factor)));
+  return `#${[ch(n >> 16), ch((n >> 8) & 255), ch(n & 255)]
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
 function categoryRoundPinSvg(categoryId: string, color: string, isHighlighted: boolean): string {
-  const size = isHighlighted ? 36 : 28;
-  const r = isHighlighted ? 15 : 12.5;
+  const size = isHighlighted ? 45 : 35;
+  const r = isHighlighted ? 19 : 15.5;
   const cx = size / 2;
   const cy = size / 2;
   const iconSvg = CATEGORY_ICON_SVG[categoryId] || '';
-  const strokeW = isHighlighted ? 2.5 : 2;
-  const iconScale = (size - 6) / 26;
-  const iconOffset = (size - 26 * iconScale) / 2;
+  const strokeW = isHighlighted ? 3 : 2.5;
+  const iconBox = size * 0.52;
+  const iconScale = iconBox / 24;
+  const iconOffset = (size - iconBox) / 2;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
     <circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" stroke="white" stroke-width="${strokeW}"/>
-    <g transform="translate(${iconOffset}, ${iconOffset}) scale(${iconScale})">${iconSvg}</g>
+    <g transform="translate(${iconOffset}, ${iconOffset}) scale(${iconScale})" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${iconSvg}</g>
   </svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -278,13 +294,6 @@ export default function NeighborhoodScore({
   const [walkabilityPolygons, setWalkabilityPolygons] = useState<Array<{ coordinates: { lat: number; lng: number }[]; color: string; label: string }>>([]);
   const [walkabilityLoading, setWalkabilityLoading] = useState(false);
 
-  // EV Score state
-  const [evScore, setEvScore] = useState<number | null>(null);
-  const [evBreakdown, setEvBreakdown] = useState<{
-    chargerCount: number; evPermits: number;
-    solarPermits: number; permitGrowthRate: number;
-  } | null>(null);
-
   // Commute time state
   const [workAddress, setWorkAddress] = useState('');
   const [workLocation, setWorkLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -294,82 +303,6 @@ export default function NeighborhoodScore({
     distanceMiles: number;
   } | null>(null);
   const [commuteLoading, setCommuteLoading] = useState(false);
-
-  // Chat state
-  interface ChatMsg { role: 'user' | 'assistant'; content: string }
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatMessages, setChatMessages] = useState<ChatMsg[]>([]);
-  const [chatInput, setChatInput] = useState('');
-  const [chatLoading, setChatLoading] = useState(false);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-  const chatInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages]);
-
-  useEffect(() => {
-    if (chatOpen) {
-      setTimeout(() => chatInputRef.current?.focus(), 150);
-    }
-  }, [chatOpen]);
-
-  const sendChatMessage = useCallback(async (text?: string) => {
-    const msg = text ?? chatInput.trim();
-    if (!msg || chatLoading) return;
-    setChatInput('');
-    const userMsg: ChatMsg = { role: 'user', content: msg };
-    setChatMessages(prev => [...prev, userMsg]);
-    setChatLoading(true);
-
-    try {
-      const scoresSummary = scores.map(s => {
-        const topPlaces = s.places.slice(0, 5).map(p => `  - ${p.name} (${p.distance.toFixed(2)} mi)`).join('\n');
-        return `${s.category.name}: ${s.score.toFixed(1)}/5 — ${s.poiCount} found, closest at ${s.closestDistance === Infinity ? 'N/A' : s.closestDistance.toFixed(2) + ' mi'}\n${topPlaces}`;
-      }).join('\n\n');
-
-      const commuteStr = commuteData
-        ? `COMMUTE: ${commuteData.driveMinutes} min drive (${commuteData.distanceMiles} mi)${commuteData.transitMinutes != null ? `, ${commuteData.transitMinutes} min transit` : ''}${commuteData.walkMinutes != null ? `, ${commuteData.walkMinutes} min walk` : ''}${commuteData.bikeMinutes != null ? `, ${commuteData.bikeMinutes} min bike` : ''} to ${workAddress || 'work'}`
-        : '';
-      const walkStr = walkabilityPolygons.length > 0 ? 'WALKABILITY: 10-min and 20-min walk zones available on map' : '';
-
-      const evStr = evScore !== null ? `EV READINESS: ${evScore}/100${evBreakdown ? ` (${evBreakdown.chargerCount} chargers, ${evBreakdown.solarPermits} solar permits, ${evBreakdown.permitGrowthRate}% growth)` : ''}` : '';
-
-      const context = `WIDGET: Neighborhood Score
-ADDRESS: ${address || 'Unknown'}
-LOCATION: ${location ? `${location.lat.toFixed(5)}, ${location.lng.toFixed(5)}` : 'Not set'}
-OVERALL SCORE: ${overallScore !== null ? `${overallScore.toFixed(1)} / 5` : 'Not calculated yet'}
-${evStr}
-${commuteStr}
-${walkStr}
-
-CATEGORY SCORES:
-${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate Scores" first.'}`;
-
-      const res = await fetch('/api/widget-chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: msg,
-          history: chatMessages.slice(-10),
-          context,
-          lat: location?.lat,
-          lng: location?.lng,
-        }),
-      });
-
-      const data = await res.json();
-      if (data.error) {
-        setChatMessages(prev => [...prev, { role: 'assistant', content: `Sorry, something went wrong: ${data.error}` }]);
-      } else {
-        setChatMessages(prev => [...prev, { role: 'assistant', content: data.reply }]);
-      }
-    } catch {
-      setChatMessages(prev => [...prev, { role: 'assistant', content: 'Sorry, I couldn\'t connect to the assistant. Please try again.' }]);
-    } finally {
-      setChatLoading(false);
-    }
-  }, [chatInput, chatLoading, scores, chatMessages, address, location]);
 
   const fetchWalkabilityIsolines = useCallback(async (loc: { lat: number; lng: number }) => {
     setWalkabilityLoading(true);
@@ -404,20 +337,6 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
       setWalkabilityPolygons([]);
     } finally {
       setWalkabilityLoading(false);
-    }
-  }, []);
-
-  const fetchEvScore = useCallback(async (loc: { lat: number; lng: number }) => {
-    try {
-      const params = new URLSearchParams({ lat: String(loc.lat), lng: String(loc.lng) });
-      const res = await fetch(`/api/ev-score?${params}`);
-      if (!res.ok) { setEvScore(null); setEvBreakdown(null); return; }
-      const data = await res.json();
-      setEvScore(data.score ?? null);
-      setEvBreakdown(data.breakdown ?? null);
-    } catch {
-      setEvScore(null);
-      setEvBreakdown(null);
     }
   }, []);
 
@@ -688,7 +607,6 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
         setMapZoomToLocation({ lat: loc.lat, lng: loc.lng, zoom: 14 });
         setMapFitBounds(undefined);
         fetchWalkabilityIsolines(loc);
-        fetchEvScore(loc);
       }
 
       onScoreCalculated?.({ overall, categories: categoryScores });
@@ -809,13 +727,13 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
               if (selectedCategory && selectedCategory.places.length > 0) {
                 const catId = selectedCategory.category.id;
                 const categoryColor = categoryColors[catId] || '#10b981';
-                const highlightedColor = '#1d4ed8';
+                const highlightedColor = darkenHex(categoryColor);
                 
                 selectedCategory.places.forEach((poi) => {
                   if (poi.lat && poi.lng) {
                     const isHighlighted = selectedPlace?.name === poi.name && selectedPlace?.distance === poi.distance;
                     const pinColor = isHighlighted ? highlightedColor : categoryColor;
-                    const pinSize = isHighlighted ? 36 : 28;
+                    const pinSize = isHighlighted ? 45 : 35;
                     markers.push({
                       lat: poi.lat,
                       lng: poi.lng,
@@ -874,144 +792,165 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
             onBoundsChange={handleMapBoundsChange}
           />
 
-          {/* Chat overlay — bottom-right of map */}
-          <div className="absolute bottom-3 right-3 z-[1000]" style={{ pointerEvents: 'auto' }}>
-            {chatOpen ? (
-              <div
-                className="flex flex-col rounded-2xl overflow-hidden shadow-xl"
-                style={{
-                  width: 320,
-                  height: 380,
-                  background: bgWidget,
-                  border: `1px solid ${border}`,
-                  backdropFilter: 'blur(12px)',
-                }}
-              >
+          {/* Floating commute search bar — top-left of map */}
+          {location && (
+            <div className="absolute top-3 left-3 z-[1000]" style={{ pointerEvents: 'auto' }}>
+              {commuteData ? (
                 <div
-                  className="flex items-center gap-2 px-3 py-2.5 flex-shrink-0"
-                  style={{ borderBottom: `1px solid ${border}`, background: 'var(--bg-panel)' }}
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-xl shadow-lg"
+                  style={{
+                    background: 'var(--bg-widget)',
+                    border: '1px solid var(--border-subtle)',
+                    backdropFilter: 'blur(12px)',
+                  }}
                 >
-                  <Sparkles className="w-4 h-4" style={{ color: accentColor }} />
-                  <span className="text-xs font-semibold flex-1" style={{ color: textMain }}>
-                    Neighborhood Assistant
-                  </span>
+                  <Briefcase className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#f59e0b' }} />
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex items-center gap-1">
+                      <Car className="w-3 h-3" style={{ color: accentColor }} />
+                      <span className="text-xs font-bold" style={{ color: accentColor }}>{commuteData.driveMinutes}m</span>
+                    </span>
+                    {commuteData.transitMinutes != null && (
+                      <span className="flex items-center gap-1">
+                        <Bus className="w-3 h-3" style={{ color: '#0ea5e9' }} />
+                        <span className="text-xs font-bold" style={{ color: '#0ea5e9' }}>{commuteData.transitMinutes}m</span>
+                      </span>
+                    )}
+                    {commuteData.walkMinutes != null && (
+                      <span className="flex items-center gap-1">
+                        <Footprints className="w-3 h-3" style={{ color: '#16a34a' }} />
+                        <span className="text-xs font-bold" style={{ color: '#16a34a' }}>{commuteData.walkMinutes}m</span>
+                      </span>
+                    )}
+                    {commuteData.bikeMinutes != null && (
+                      <span className="flex items-center gap-1">
+                        <Bike className="w-3 h-3" style={{ color: '#9333ea' }} />
+                        <span className="text-xs font-bold" style={{ color: '#9333ea' }}>{commuteData.bikeMinutes}m</span>
+                      </span>
+                    )}
+                  </div>
                   <button
-                    onClick={() => setChatOpen(false)}
-                    className="p-1 rounded-md transition-colors hover:bg-black/5"
-                    style={{ color: buttonMuted }}
+                    onClick={() => { setCommuteData(null); setWorkAddress(''); setWorkLocation(null); }}
+                    className="p-0.5 rounded-md transition-colors hover:opacity-70"
+                    style={{ color: 'var(--text-muted)' }}
+                    aria-label="Clear commute"
                   >
-                    <X className="w-4 h-4" />
+                    <span className="block text-xs leading-none">✕</span>
                   </button>
                 </div>
-
-                <div className="flex-1 overflow-y-auto prism-scrollbar px-3 py-2 space-y-2">
-                  {chatMessages.length === 0 && (
-                    <div className="text-center py-6">
-                      <Sparkles className="w-6 h-6 mx-auto mb-2" style={{ color: accentColor, opacity: 0.5 }} />
-                      <p className="text-xs" style={{ color: textMuted }}>
-                        Ask me anything about this neighborhood
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-1.5 justify-center">
-                        {[
-                          'What is the closest school?',
-                          'Is this area walkable?',
-                          'Best coffee nearby?',
-                        ].map(q => (
-                          <button
-                            key={q}
-                            onClick={() => sendChatMessage(q)}
-                            className="text-[10px] px-2 py-1 rounded-full transition-colors hover:opacity-80"
-                            style={{
-                              background: accentColor + '15',
-                              color: accentColor,
-                              border: `1px solid ${accentColor}30`,
-                            }}
-                          >
-                            {q}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {chatMessages.map((msg, i) => (
-                    <div
-                      key={i}
-                      className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                    >
-                      <div
-                        className="max-w-[85%] px-3 py-2 rounded-xl text-xs leading-relaxed"
-                        style={
-                          msg.role === 'user'
-
-                            ? { background: accentColor, color: 'white', borderBottomRightRadius: 4 }
-                            : { background: 'var(--bg-input)', color: textMain, borderBottomLeftRadius: 4 }
-                        }
-                      >
-                        {msg.content}
-                      </div>
-                    </div>
-                  ))}
-                  {chatLoading && (
-                    <div className="flex justify-start">
-                      <div
-                        className="px-3 py-2 rounded-xl text-xs"
-                        style={{ background: 'var(--bg-input)', color: textMuted, borderBottomLeftRadius: 4 }}
-                      >
-                        <span className="inline-flex gap-1">
-                          <span className="animate-bounce" style={{ animationDelay: '0ms' }}>·</span>
-                          <span className="animate-bounce" style={{ animationDelay: '150ms' }}>·</span>
-                          <span className="animate-bounce" style={{ animationDelay: '300ms' }}>·</span>
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                  <div ref={chatEndRef} />
-                </div>
-
+              ) : (
                 <div
-                  className="flex items-center gap-2 px-3 py-2 flex-shrink-0"
-                  style={{ borderTop: `1px solid ${border}`, background: 'var(--bg-panel)' }}
+                  className="flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl shadow-lg"
+                  style={{
+                    background: 'var(--bg-widget)',
+                    border: '1px solid var(--border-subtle)',
+                    backdropFilter: 'blur(12px)',
+                    width: 260,
+                  }}
                 >
-                  <input
-                    ref={chatInputRef}
-                    type="text"
-                    value={chatInput}
-                    onChange={e => setChatInput(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); } }}
-                    placeholder="Ask about this area..."
-                    className="flex-1 text-xs px-3 py-2 rounded-lg outline-none"
-                    style={{
-                      background: 'var(--bg-input)',
-                      color: textMain,
-                      border: `1px solid ${border}`,
+                  <Briefcase className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--text-muted)' }} />
+                  <AddressAutocomplete
+                    value={workAddress}
+                    onChange={(v) => { setWorkAddress(v); if (!v) { setWorkLocation(null); setCommuteData(null); } }}
+                    onSelect={(result) => {
+                      if (result.lat && result.lng) setWorkLocation({ lat: result.lat, lng: result.lng });
                     }}
-                    disabled={chatLoading}
+                    placeholder="Commute to work address…"
+                    darkMode={darkMode}
+                    inputBg="transparent"
+                    textColor={textColor}
+                    mutedText={mutedText}
+                    borderColor="transparent"
+                    className="flex-1 min-w-0"
+                    hideIcon
                   />
                   <button
-                    onClick={() => sendChatMessage()}
-                    disabled={!chatInput.trim() || chatLoading}
-                    className="p-2 rounded-lg transition-colors disabled:opacity-30 hover:brightness-110 transition-all"
+                    onClick={calculateCommute}
+                    disabled={commuteLoading || !workLocation}
+                    className="flex-shrink-0 p-1.5 rounded-lg disabled:opacity-30 hover:brightness-110 transition-all"
                     style={{ background: accentColor, color: 'white' }}
+                    aria-label="Calculate commute"
                   >
-                    <Send className="w-3.5 h-3.5" />
+                    {commuteLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Navigation className="w-3.5 h-3.5" />}
                   </button>
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* Floating scorecard — bottom-right of map */}
+          {overallScore !== null && (
+            <div
+              className="absolute bottom-3 right-3 z-[1000] p-3 rounded-2xl shadow-lg"
+              style={{
+                background: 'var(--bg-widget)',
+                border: '1px solid var(--border-subtle)',
+                backdropFilter: 'blur(12px)',
+                width: 210,
+                pointerEvents: 'auto',
+              }}
+            >
+              <div className="flex items-center gap-3">
+                <ScoreRing score={overallScore} size={48} />
+                <div className="flex-1 min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+                    Neighborhood
+                  </div>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-xl font-extrabold leading-tight" style={{ color: getScoreColor(overallScore) }}>
+                      {overallScore.toFixed(1)}
+                    </span>
+                    <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>/ 5</span>
+                    <span
+                      className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                      style={{
+                        background: getScoreColor(overallScore) + '18',
+                        color: getScoreColor(overallScore),
+                      }}
+                    >
+                      {overallScore >= 4 ? 'Excellent' : overallScore >= 3 ? 'Good' : overallScore >= 2 ? 'Fair' : 'Limited'}
+                    </span>
+                  </div>
+                </div>
               </div>
-            ) : (
-              <button
-                onClick={() => setChatOpen(true)}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-full shadow-lg transition-all hover:scale-105"
-                style={{
-                  background: bgWidget,
-                  border: `1px solid ${border}`,
-                  color: accentColor,
-                }}
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span className="text-xs font-semibold">Ask AI</span>
-              </button>
-            )}
-          </div>
+              {location && (
+                <button
+                  onClick={() => setShowWalkability(v => !v)}
+                  className="w-full flex items-center gap-2 mt-2.5 pt-2.5 transition-colors hover:opacity-80"
+                  style={{ borderTop: '1px solid var(--border-subtle)' }}
+                >
+                  <Footprints className="w-3.5 h-3.5" style={{ color: showWalkability ? accentColor : 'var(--text-muted)' }} />
+                  <span className="text-[11px] font-semibold flex-1 text-left" style={{ color: 'var(--text-main)' }}>
+                    Walk zones
+                  </span>
+                  {walkabilityLoading ? (
+                    <Loader2 className="w-3 h-3 animate-spin" style={{ color: 'var(--text-muted)' }} />
+                  ) : (
+                    <span
+                      className="w-7 h-4 rounded-full relative transition-colors flex-shrink-0"
+                      style={{ background: showWalkability ? accentColor : 'var(--border-default)' }}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full bg-white absolute top-[2px] transition-all shadow-sm"
+                        style={{ left: showWalkability ? 14 : 2 }}
+                      />
+                    </span>
+                  )}
+                </button>
+              )}
+              {showWalkability && walkabilityPolygons.length > 0 && (
+                <div className="flex gap-2 flex-wrap mt-1.5">
+                  {walkabilityPolygons.map((p, i) => (
+                    <div key={i} className="flex items-center gap-1">
+                      <div className="w-2 h-2 rounded-sm" style={{ background: p.color, opacity: 0.7 }} />
+                      <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>{p.label}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
         </div>
         {/* Sidebar */}
         <div 
@@ -1090,255 +1029,6 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
           {/* Scrollable content area */}
           <div className="flex-1 overflow-y-auto prism-scrollbar">
 
-            {/* Overall Score + Quick Tools */}
-            {overallScore !== null && (
-              <div className="p-4" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                {/* Score header */}
-                <div className="flex items-center gap-4">
-                  <ScoreRing score={overallScore} size={72} />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
-                      Neighborhood Score
-                    </div>
-                    <div className="flex items-baseline gap-1.5 mt-0.5">
-                      <span className="text-3xl font-extrabold leading-none" style={{ color: getScoreColor(overallScore) }}>
-                        {overallScore.toFixed(1)}
-                      </span>
-                      <span className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>/ 5</span>
-                      <span
-                        className="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                        style={{
-                          background: getScoreColor(overallScore) + '18',
-                          color: getScoreColor(overallScore),
-                        }}
-                      >
-                        {overallScore >= 4 ? 'Excellent' : overallScore >= 3 ? 'Good' : overallScore >= 2 ? 'Fair' : 'Limited'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* EV Readiness Score */}
-                {evScore !== null && (
-                  <div
-                    className="mt-3 p-3 rounded-xl"
-                    style={{
-                      background: 'var(--bg-panel)',
-                      border: '1.5px solid var(--border-subtle)',
-                    }}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
-                        style={{
-                          background: (evScore >= 70 ? '#22c55e' : evScore >= 45 ? '#eab308' : '#ef4444') + '18',
-                        }}
-                      >
-                        <BatteryCharging
-                          className="w-6 h-6"
-                          style={{ color: evScore >= 70 ? '#22c55e' : evScore >= 45 ? '#eab308' : '#ef4444' }}
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
-                          EV Readiness
-                        </div>
-                        <div className="flex items-baseline gap-1.5">
-                          <span
-                            className="text-2xl font-extrabold leading-none"
-                            style={{ color: evScore >= 70 ? '#22c55e' : evScore >= 45 ? '#eab308' : '#ef4444' }}
-                          >
-                            {evScore}
-                          </span>
-                          <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>/ 100</span>
-                          <span
-                            className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
-                            style={{
-                              background: (evScore >= 70 ? '#22c55e' : evScore >= 45 ? '#eab308' : '#ef4444') + '18',
-                              color: evScore >= 70 ? '#22c55e' : evScore >= 45 ? '#eab308' : '#ef4444',
-                            }}
-                          >
-                            {evScore >= 80 ? 'Excellent' : evScore >= 60 ? 'Good' : evScore >= 40 ? 'Fair' : 'Limited'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    {/* Progress bar */}
-                    <div className="mt-2 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--border-default)' }}>
-                      <div
-                        className="h-full rounded-full transition-all duration-700"
-                        style={{
-                          width: `${evScore}%`,
-                          background: evScore >= 70 ? '#22c55e' : evScore >= 45 ? '#eab308' : '#ef4444',
-                        }}
-                      />
-                    </div>
-                    {/* Compact breakdown */}
-                    {evBreakdown && (
-                      <div className="flex gap-3 mt-2 flex-wrap">
-                        <div className="flex items-center gap-1">
-                          <Zap className="w-3 h-3" style={{ color: 'var(--text-muted)' }} />
-                          <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                            {evBreakdown.chargerCount} chargers
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                            {evBreakdown.solarPermits} solar permits
-                          </span>
-                        </div>
-                        {evBreakdown.permitGrowthRate > 0 && (
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] font-medium" style={{ color: '#22c55e' }}>
-                              +{evBreakdown.permitGrowthRate}% growth
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Quick tool cards — side by side */}
-                {location && (
-                  <div className="flex flex-col gap-2 mt-3">
-                    {/* Walkability card */}
-                    <button
-                      onClick={() => setShowWalkability(v => !v)}
-                      className="flex flex-col items-start gap-1.5 p-2.5 rounded-xl transition-all text-left hover:opacity-80"
-                      style={{
-                        background: showWalkability ? `${accentColor}12` : 'var(--bg-panel)',
-                        border: `1.5px solid ${showWalkability ? accentColor : 'var(--border-subtle)'}`,
-                      }}
-                    >
-                      <div className="flex items-center justify-between w-full">
-                        <Footprints className="w-4 h-4" style={{ color: showWalkability ? accentColor : 'var(--text-muted)' }} />
-                        {walkabilityLoading ? (
-                          <Loader2 className="w-3 h-3 animate-spin" style={{ color: 'var(--text-muted)' }} />
-                        ) : (
-                          <div
-                            className="w-7 h-4 rounded-full relative transition-colors flex-shrink-0"
-                            style={{ background: showWalkability ? accentColor : 'var(--border-default)' }}
-                          >
-                            <div
-                              className="w-3 h-3 rounded-full bg-white absolute top-[2px] transition-all shadow-sm"
-                              style={{ left: showWalkability ? 14 : 2 }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                      <span className="text-[11px] font-semibold leading-tight" style={{ color: 'var(--text-main)' }}>
-                        Walkability
-                      </span>
-                      {showWalkability && walkabilityPolygons.length > 0 ? (
-                        <div className="flex gap-2 flex-wrap">
-                          {walkabilityPolygons.map((p, i) => (
-                            <div key={i} className="flex items-center gap-1">
-                              <div className="w-2 h-2 rounded-sm" style={{ background: p.color, opacity: 0.7 }} />
-                              <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>{p.label}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                          {showWalkability ? 'Loading zones...' : 'Show walk zones'}
-                        </span>
-                      )}
-                    </button>
-
-                    {/* Commute card */}
-                    <div
-                      className="flex flex-col items-start gap-1.5 p-2.5 rounded-xl"
-                      style={{
-                        background: commuteData ? `#f59e0b12` : 'var(--bg-panel)',
-                        border: `1.5px solid ${commuteData ? '#f59e0b' : 'var(--border-subtle)'}`,
-                      }}
-                    >
-                      <div className="flex items-center justify-between w-full">
-                        <Briefcase className="w-4 h-4" style={{ color: commuteData ? '#f59e0b' : 'var(--text-muted)' }} />
-                      </div>
-                      <span className="text-[11px] font-semibold leading-tight" style={{ color: 'var(--text-main)' }}>
-                        Commute
-                      </span>
-                      {commuteData ? (
-                        <div className="flex flex-col gap-1 w-full">
-                          <div className="flex items-center gap-1">
-                            <Car className="w-2.5 h-2.5" style={{ color: accentColor }} />
-                            <span className="text-[11px] font-bold" style={{ color: accentColor }}>{commuteData.driveMinutes}m</span>
-                            <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>drive</span>
-                          </div>
-                          {commuteData.transitMinutes != null && (
-                            <div className="flex items-center gap-1">
-                              <Bus className="w-2.5 h-2.5" style={{ color: '#0ea5e9' }} />
-                              <span className="text-[11px] font-bold" style={{ color: '#0ea5e9' }}>{commuteData.transitMinutes}m</span>
-                              <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>transit</span>
-                            </div>
-                          )}
-                          {commuteData.walkMinutes != null && (
-                            <div className="flex items-center gap-1">
-                              <Footprints className="w-2.5 h-2.5" style={{ color: '#16a34a' }} />
-                              <span className="text-[11px] font-bold" style={{ color: '#16a34a' }}>{commuteData.walkMinutes}m</span>
-                              <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>walk</span>
-                            </div>
-                          )}
-                          {commuteData.bikeMinutes != null && (
-                            <div className="flex items-center gap-1">
-                              <Bike className="w-2.5 h-2.5" style={{ color: '#9333ea' }} />
-                              <span className="text-[11px] font-bold" style={{ color: '#9333ea' }}>{commuteData.bikeMinutes}m</span>
-                              <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>bike</span>
-                            </div>
-                          )}
-                          <button
-                            onClick={() => { setCommuteData(null); setWorkAddress(''); setWorkLocation(null); }}
-                            className="text-[9px] mt-0.5 self-start transition-colors hover:opacity-80"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            Change address
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col gap-1.5 w-full">
-                          <div
-                            className="flex-1 rounded-lg flex items-center gap-1 px-2 py-1.5"
-                            style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}
-                          >
-                            <AddressAutocomplete
-                              value={workAddress}
-                              onChange={(v) => { setWorkAddress(v); if (!v) { setWorkLocation(null); setCommuteData(null); } }}
-                              onSelect={(result) => {
-                                if (result.lat && result.lng) setWorkLocation({ lat: result.lat, lng: result.lng });
-                              }}
-                              placeholder="Work address..."
-                              darkMode={darkMode}
-                              inputBg="transparent"
-                              textColor={textColor}
-                              mutedText={mutedText}
-                              borderColor="transparent"
-                              className="flex-1"
-                              hideIcon
-                            />
-                          </div>
-                          <button
-                            onClick={calculateCommute}
-                            disabled={commuteLoading || !workLocation}
-                            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[11px] font-semibold disabled:opacity-30 hover:brightness-110 transition-all"
-                            style={{ background: accentColor, color: 'white' }}
-                          >
-                            {commuteLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : (
-                              <>
-                                <Navigation className="w-3.5 h-3.5" />
-                                Calculate Commute
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* Category Scores */}
             {selectedCategory ? (
               <div className="p-3">
@@ -1382,13 +1072,15 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
                 </div>
                 {selectedCategory.places.length > 0 ? (
                   <>
-                    <div className="space-y-1.5">
-                      {(expandedCategories.has(selectedCategory.category.id) 
-                        ? selectedCategory.places 
+                    <div className="space-y-0.5">
+                      {(expandedCategories.has(selectedCategory.category.id)
+                        ? selectedCategory.places
                         : selectedCategory.places.slice(0, 10)
                       ).map((place, i) => {
                         const isSelected = selectedPlace?.name === place.name && selectedPlace?.distance === place.distance;
                         const placeKey = `${place.name}-${place.distance}`;
+                        const catColor = categoryColors[selectedCategory.category.id] || accentColor;
+                        const RowIcon = selectedCategory.category.icon;
                         return (
                           <button
                             key={i}
@@ -1406,15 +1098,33 @@ ${scoresSummary || 'No scores calculated yet. The user needs to click "Calculate
                                 setMapFitBounds(undefined);
                               }
                             }}
-                            className="w-full flex items-center justify-between p-2 rounded-lg transition-colors hover:opacity-80"
+                            className={`group w-full flex items-center gap-2.5 px-2.5 py-2 text-left rounded-xl transition-colors ${darkMode ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'}`}
                             style={{
-                              background: isSelected ? accentColor : 'var(--bg-panel)',
-                              color: isSelected ? 'white' : 'var(--text-main)',
+                              background: isSelected ? `${accentColor}14` : undefined,
+                              color: 'var(--text-main)',
                             }}
                           >
-                            <span className={`text-sm truncate flex-1 text-left ${isSelected ? 'font-bold' : ''}`}>
-                              {place.name} · {place.distance.toFixed(2)} mi
+                            <span
+                              className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
+                              style={{ background: `${catColor}16` }}
+                            >
+                              <RowIcon className="w-3.5 h-3.5" style={{ color: catColor }} />
                             </span>
+                            <span className="flex-1 min-w-0">
+                              <span className={`block text-sm truncate leading-tight ${isSelected ? 'font-semibold' : 'font-medium'}`}>
+                                {place.name}
+                              </span>
+                              <span
+                                className="block text-[11px] tabular-nums leading-tight mt-0.5"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                {place.distance.toFixed(2)} mi away
+                              </span>
+                            </span>
+                            <ChevronRight
+                              className="flex-shrink-0 w-3.5 h-3.5 opacity-40 group-hover:opacity-70 transition-opacity"
+                              style={{ color: isSelected ? accentColor : 'var(--text-muted)' }}
+                            />
                           </button>
                         );
                       })}
