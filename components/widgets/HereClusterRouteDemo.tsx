@@ -457,16 +457,13 @@ export default function HereClusterRouteDemo({
 
   const previewToggle = (
     <div
-      className="px-5 pt-5 pb-6 border-b"
+      className="px-5 py-2.5 border-b flex items-center justify-between gap-3"
       style={{ borderColor: 'var(--border-subtle)' }}
     >
-      <label
-        className="block text-xs font-medium mb-4 tracking-wide"
-        style={{ color: 'var(--text-muted)' }}
-      >
+      <label className="text-xs font-medium tracking-wide" style={{ color: 'var(--text-muted)' }}>
         Device preview
       </label>
-      <div className="flex flex-wrap gap-3">
+      <div className="flex p-0.5 rounded-lg gap-0.5" style={{ background: 'var(--bg-input)' }}>
         {(
           [
             { id: 'desktop' as const, label: 'Desktop', icon: Monitor },
@@ -480,14 +477,13 @@ export default function HereClusterRouteDemo({
               key={id}
               type="button"
               onClick={() => setDevicePreview(id)}
-              className="flex-1 min-w-[6.5rem] flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-medium transition-colors hover:opacity-80"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-colors hover:opacity-80"
               style={{
-                background: 'var(--bg-panel)',
+                background: active ? `${accentColor}1F` : 'transparent',
                 color: active ? accentColor : 'var(--text-muted)',
-                border: `1.5px solid ${active ? accentColor : 'var(--border-subtle)'}`,
               }}
             >
-              <Icon className="w-4 h-4 flex-shrink-0" />
+              <Icon className="w-3.5 h-3.5 flex-shrink-0" />
               {label}
             </button>
           );
@@ -511,8 +507,13 @@ export default function HereClusterRouteDemo({
             const metro = DEMO_METROS.find((m) => m.id === id) ?? DEFAULT_CLUSTER_METRO;
             goToViewPreset(mapViewPreset === 'nationwide' ? 'metro' : mapViewPreset, metro);
           }}
-          className="prism-input w-full"
-          style={{ height: '36px' }}
+          className="prism-input w-full appearance-none pr-9"
+          style={{
+            height: '36px',
+            backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`,
+            backgroundRepeat: 'no-repeat',
+            backgroundPosition: 'right 12px center',
+          }}
         >
           {DEMO_METROS.map((m) => (
             <option key={m.id} value={m.id}>
@@ -553,11 +554,6 @@ export default function HereClusterRouteDemo({
             );
           })}
         </div>
-        {!isDevicePreview && (
-          <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>
-            Hover a cluster to see its breakdown in the bottom-right panel; click to zoom in on its pins.
-          </p>
-        )}
       </div>
 
       <div className="mb-3">
@@ -656,26 +652,39 @@ export default function HereClusterRouteDemo({
       </div>
 
       <div
-        className="mb-3 p-3 rounded-xl text-xs space-y-1"
+        className="mb-3 p-3 rounded-xl text-xs"
         style={{ background: 'var(--bg-panel)', color: 'var(--text-muted)' }}
       >
-        <div>Pins loaded: {stops.length.toLocaleString()}</div>
-        <div>Map markers: {clusterMarkers.length.toLocaleString()}</div>
-        <div>
-          Cluster style:{' '}
-          {clusterStyle === 'by-color' ? 'By color' : clusterStyle === 'all-pins' ? 'All pins' : 'Off'}
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+          {(
+            [
+              { label: 'Pins loaded', value: stops.length.toLocaleString() },
+              { label: 'Map markers', value: clusterMarkers.length.toLocaleString() },
+              {
+                label: 'Cluster style',
+                value: clusterStyle === 'by-color' ? 'By color' : clusterStyle === 'all-pins' ? 'All pins' : 'Off',
+              },
+              { label: 'Zoom', value: zoomLevel.toFixed(1) },
+              ...(rebuildMs != null ? [{ label: 'Last rebuild', value: `${rebuildMs} ms` }] : []),
+              ...(routeMetrics
+                ? [
+                    { label: 'Route stops', value: String(routeMetrics.stopCount) },
+                    { label: 'Distance', value: `${routeMetrics.distanceMiles.toFixed(1)} mi` },
+                    { label: 'Duration', value: formatDuration(routeMetrics.durationSec) },
+                  ]
+                : []),
+            ] as { label: string; value: string }[]
+          ).map((stat) => (
+            <div key={stat.label} className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wide truncate">{stat.label}</div>
+              <div className="text-xs font-semibold tabular-nums" style={{ color: 'var(--text-main)' }}>
+                {stat.value}
+              </div>
+            </div>
+          ))}
         </div>
-        <div>Zoom: {zoomLevel.toFixed(1)}</div>
-        {rebuildMs != null && <div>Last rebuild: {rebuildMs} ms</div>}
-        {routeMetrics && (
-          <>
-            <div>Route stops: {routeMetrics.stopCount}</div>
-            <div>Distance: {routeMetrics.distanceMiles.toFixed(1)} mi</div>
-            <div>Duration: {formatDuration(routeMetrics.durationSec)}</div>
-          </>
-        )}
         {selectedStop && (
-          <div style={{ color: 'var(--text-main)' }}>
+          <div className="mt-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-main)' }}>
             Stop {selectedStop.order}: {selectedStop.lat.toFixed(5)}, {selectedStop.lng.toFixed(5)}
           </div>
         )}

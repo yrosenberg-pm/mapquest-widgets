@@ -54,14 +54,14 @@ const FARE_PER_MILE = 1.6;
 const FARE_PER_MIN = 0.35;
 
 const DRIVER_POOL = [
-  { name: 'Maria', vehicle: 'Gray Toyota Prius', plate: '8KXL204' },
-  { name: 'Alex', vehicle: 'Blue Honda Civic', plate: '7TRV881' },
-  { name: 'Jordan', vehicle: 'White Kia Niro', plate: '6PLD339' },
-  { name: 'Priya', vehicle: 'Silver Hyundai Ioniq', plate: '5QWM512' },
-  { name: 'Diego', vehicle: 'Black Tesla Model 3', plate: '9HTB627' },
-  { name: 'Nina', vehicle: 'Red Mazda 3', plate: '4ZKC098' },
-  { name: 'Omar', vehicle: 'White Toyota Camry', plate: '3VRN415' },
-  { name: 'Lena', vehicle: 'Blue Chevy Bolt', plate: '2JPX730' },
+  { name: 'Maria', vehicle: 'Gray Toyota Prius', plate: '8KXL204', rating: 4.9 },
+  { name: 'Alex', vehicle: 'Blue Honda Civic', plate: '7TRV881', rating: 4.8 },
+  { name: 'Jordan', vehicle: 'White Kia Niro', plate: '6PLD339', rating: 5.0 },
+  { name: 'Priya', vehicle: 'Silver Hyundai Ioniq', plate: '5QWM512', rating: 4.9 },
+  { name: 'Diego', vehicle: 'Black Tesla Model 3', plate: '9HTB627', rating: 4.7 },
+  { name: 'Nina', vehicle: 'Red Mazda 3', plate: '4ZKC098', rating: 4.8 },
+  { name: 'Omar', vehicle: 'White Toyota Camry', plate: '3VRN415', rating: 4.9 },
+  { name: 'Lena', vehicle: 'Blue Chevy Bolt', plate: '2JPX730', rating: 4.8 },
 ];
 
 interface Scenario {
@@ -142,6 +142,7 @@ interface RankedDriver {
   name: string;
   vehicle: string;
   plate: string;
+  rating: number;
   pos: LatLng;
   straightMiles: number;
   roadMinutes: number;
@@ -551,17 +552,22 @@ export default function SmartDispatch({
       zIndexOffset?: number;
     }> = [];
     // Idle drivers (the assigned one is the animated car marker instead).
+    const trapIdx = data.nearest.idx !== data.winner.idx ? data.nearest.idx : -1;
     for (const d of data.ranked) {
       if (d.idx === data.winner.idx) continue;
+      const isTrap = d.idx === trapIdx;
       list.push({
-        id: `driver-${d.idx}`,
+        id: `driver-${d.idx}${isTrap ? '-trap' : ''}`,
         lat: d.pos.lat,
         lng: d.pos.lng,
-        label: `${d.name} · ${Math.round(d.roadMinutes)} min away`,
-        color: '#64748b',
-        iconHtml: idleCarIcon('#64748b'),
+        label: isTrap
+          ? `${d.name} · nearest by distance, slower by road`
+          : `${d.name} · ${Math.round(d.roadMinutes)} min away`,
+        color: isTrap ? '#f59e0b' : '#64748b',
+        iconHtml: idleCarIcon(isTrap ? '#f59e0b' : '#64748b'),
         iconSize: [26, 26],
         iconAnchor: [13, 13],
+        zIndexOffset: isTrap ? 50 : undefined,
       });
     }
     list.push({
@@ -750,7 +756,7 @@ export default function SmartDispatch({
               ) : (
                 (stage === 'to_pickup' || stage === 'on_trip') &&
                 stats && (
-                  <div className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-xs whitespace-nowrap truncate" style={{ color: 'var(--text-muted)' }}>
                     {stats.remainMinutes} min · {stats.remainMiles.toFixed(1)} mi ·{' '}
                     {stage === 'to_pickup' ? 'Pickup' : 'Arriving'} {fmtClock(stats.arrival)}
                   </div>
@@ -781,13 +787,45 @@ export default function SmartDispatch({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-semibold truncate" style={{ color: 'var(--text-main)' }}>
-                  {data.winner.name} · {data.winner.vehicle} · {data.winner.plate}
+                  {data.winner.name} · {data.winner.vehicle}
                 </div>
                 <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Trip {data.tripRoute.miles.toFixed(1)} mi · {Math.ceil(data.tripRoute.realMinutes)} min ·{' '}
-                  ${data.fare.toFixed(2)} est. fare
+                  {data.winner.plate} · ★ {data.winner.rating.toFixed(1)}
                 </div>
               </div>
+              <div
+                className="text-[10px] font-semibold px-2 py-1 rounded-full flex-shrink-0"
+                style={{ backgroundColor: accentColor + '15', color: accentColor }}
+              >
+                Fastest by road
+              </div>
+            </div>
+          )}
+
+          {/* Trip receipt */}
+          {data && stage !== 'idle' && stage !== 'finding' && (
+            <div
+              className="mx-4 mb-3 grid grid-cols-3 rounded-xl overflow-hidden"
+              style={{ border: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-input)' }}
+            >
+              {[
+                { label: 'Pickup ETA', value: `${Math.ceil(data.pickupRoute.realMinutes)} min` },
+                { label: 'Trip', value: `${data.tripRoute.miles.toFixed(1)} mi` },
+                { label: 'Est. fare', value: `$${data.fare.toFixed(2)}` },
+              ].map((stat, i) => (
+                <div
+                  key={stat.label}
+                  className="px-3 py-2 text-center"
+                  style={i > 0 ? { borderLeft: '1px solid var(--border-subtle)' } : undefined}
+                >
+                  <div className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+                    {stat.label}
+                  </div>
+                  <div className="text-sm font-bold tabular-nums" style={{ color: 'var(--text-main)' }}>
+                    {stat.value}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
@@ -891,7 +929,7 @@ export default function SmartDispatch({
             ) : (
               <div className="space-y-0.5">
                 <div
-                  className="grid grid-cols-[2rem_1fr_5.5rem_5rem_5rem] gap-2 px-2 py-1 text-[10px] uppercase tracking-wide font-semibold"
+                  className="grid grid-cols-[1.75rem_1fr_5rem_6.5rem_4.5rem] gap-2 px-2 py-1 text-[10px] uppercase tracking-wide font-semibold"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   <span>#</span>
@@ -903,45 +941,88 @@ export default function SmartDispatch({
                 {data.ranked.map((d) => {
                   const isWinner = d.idx === data.winner.idx;
                   const isTrap = trapFlagged && d.idx === data.nearest.idx;
+                  const slowest = data.ranked[data.ranked.length - 1].roadMinutes || 1;
+                  const barColor = isWinner ? accentColor : isTrap ? '#f59e0b' : darkMode ? '#475569' : '#cbd5e1';
                   return (
                     <div
                       key={d.idx}
-                      className="grid grid-cols-[2rem_1fr_5.5rem_5rem_5rem] gap-2 px-2 py-1.5 rounded-lg text-xs items-center"
+                      className="grid grid-cols-[1.75rem_1fr_5rem_6.5rem_4.5rem] gap-2 px-2 py-1.5 rounded-lg text-xs items-center"
                       style={{
-                        backgroundColor: isWinner ? accentColor + '14' : undefined,
-                        border: isWinner ? `1px solid ${accentColor}40` : '1px solid transparent',
+                        backgroundColor: isWinner ? accentColor + '14' : isTrap ? '#f59e0b0d' : undefined,
+                        border: isWinner
+                          ? `1px solid ${accentColor}40`
+                          : isTrap
+                            ? '1px solid #f59e0b33'
+                            : '1px solid transparent',
                         color: 'var(--text-main)',
                       }}
                     >
-                      <span className="font-semibold" style={{ color: isWinner ? accentColor : 'var(--text-muted)' }}>
+                      <span
+                        className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold"
+                        style={
+                          isWinner
+                            ? { backgroundColor: accentColor, color: '#fff' }
+                            : {
+                                backgroundColor: 'var(--bg-input)',
+                                color: 'var(--text-muted)',
+                                border: '1px solid var(--border-subtle)',
+                              }
+                        }
+                      >
                         {d.rank}
                       </span>
-                      <span className="truncate">
-                        <span className="font-medium">{d.name}</span>
-                        <span style={{ color: 'var(--text-muted)' }}> · {d.vehicle}</span>
-                        {isWinner && (
-                          <span
-                            className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
-                            style={{ backgroundColor: accentColor, color: '#fff' }}
-                          >
-                            Assigned
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-semibold flex-shrink-0">{d.name}</span>
+                          <span className="truncate" style={{ color: 'var(--text-muted)' }}>
+                            {d.vehicle}
                           </span>
-                        )}
+                          {isWinner && (
+                            <span
+                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0"
+                              style={{ backgroundColor: accentColor, color: '#fff' }}
+                            >
+                              Assigned
+                            </span>
+                          )}
+                        </span>
                         {isTrap && (
                           <span
-                            className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full inline-flex items-center gap-1"
-                            style={{ backgroundColor: '#f59e0b20', color: '#b45309' }}
+                            className="mt-0.5 text-[10px] font-semibold inline-flex items-center gap-1"
+                            style={{ color: '#b45309' }}
                           >
-                            <Flag className="w-2.5 h-2.5" />
-                            Nearest by distance, {trapDeltaMin.toFixed(1)} min slower by road
+                            <Flag className="w-2.5 h-2.5 flex-shrink-0" />
+                            Nearest by distance · {trapDeltaMin.toFixed(1)} min slower by road
                           </span>
                         )}
                       </span>
-                      <span className="text-right" style={{ color: 'var(--text-muted)' }}>
+                      <span
+                        className="text-right tabular-nums"
+                        style={{
+                          color: isTrap ? '#b45309' : 'var(--text-muted)',
+                          fontWeight: isTrap ? 600 : undefined,
+                        }}
+                      >
                         {d.straightMiles.toFixed(2)} mi
                       </span>
-                      <span className="text-right font-medium">{d.roadMinutes.toFixed(1)} min</span>
-                      <span className="text-right" style={{ color: 'var(--text-muted)' }}>
+                      <span className="min-w-0">
+                        <span className="block text-right font-semibold tabular-nums">
+                          {d.roadMinutes.toFixed(1)} min
+                        </span>
+                        <span
+                          className="block h-1 rounded-full mt-1"
+                          style={{ backgroundColor: 'var(--border-subtle)' }}
+                        >
+                          <span
+                            className="block h-1 rounded-full"
+                            style={{
+                              backgroundColor: barColor,
+                              width: `${Math.min(100, Math.max(10, (d.roadMinutes / slowest) * 100))}%`,
+                            }}
+                          />
+                        </span>
+                      </span>
+                      <span className="text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>
                         {d.roadMiles.toFixed(2)} mi
                       </span>
                     </div>

@@ -7,6 +7,7 @@ const HERE_COUNTRY_CODES: Record<string, string> = {
   JP: 'JPN',
   AU: 'AUS',
   CA: 'CAN',
+  MX: 'MEX',
   SG: 'SGP',
   AE: 'ARE',
   IN: 'IND',
@@ -14,6 +15,14 @@ const HERE_COUNTRY_CODES: Record<string, string> = {
 };
 
 export function toHereCountryCode(iso2: string): string {
-  const key = iso2.trim().toUpperCase();
-  return HERE_COUNTRY_CODES[key] ?? key;
+  // Accepts a single code or a comma-separated list ("US,CA,MX").
+  // HERE rejects the whole filter unless every code is ISO-3.
+  return iso2
+    .split(',')
+    .map((part) => {
+      const key = part.trim().toUpperCase();
+      return HERE_COUNTRY_CODES[key] ?? key;
+    })
+    .filter(Boolean)
+    .join(',');
 }

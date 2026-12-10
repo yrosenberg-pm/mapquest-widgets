@@ -199,8 +199,42 @@ export default function EVChargingPlanner({
   const textMain = darkMode ? '#F1F5F9' : 'var(--text-main)';
   const textMuted = darkMode ? '#A8B8CC' : 'var(--text-muted)';
   const buttonMuted = darkMode ? '#94A3B8' : 'var(--text-muted)';
+  // Custom select chevron: the native arrow sits flush against the rounded edge.
+  const selectStyle: React.CSSProperties = {
+    backgroundColor: bgPanel,
+    border: `1px solid ${border}`,
+    color: textMain,
+    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`,
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: 'right 12px center',
+  };
 
-  const [tab, setTab] = useState<'map' | 'vehicle' | 'trip'>('trip');
+  // Plan-summary presentation helpers.
+  const fmtDur = (minutes: number) => {
+    const m = Math.max(0, Math.round(minutes));
+    if (m < 60) return `${m}m`;
+    return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  };
+  const socColor = (soc: number) => (soc < 10 ? '#ef4444' : soc < 25 ? '#f59e0b' : '#22c55e');
+  const SocChip = ({ soc }: { soc: number }) => {
+    const v = clamp(soc, 0, 100);
+    const color = socColor(soc);
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <span
+          className="inline-flex items-center"
+          style={{ width: 26, height: 12, borderRadius: 3, border: `1.5px solid ${color}`, padding: 2 }}
+        >
+          <span style={{ width: `${v}%`, height: '100%', backgroundColor: color, borderRadius: 1, display: 'block' }} />
+        </span>
+        <span className="text-xs font-bold tabular-nums" style={{ color }}>
+          {soc.toFixed(0)}%
+        </span>
+      </span>
+    );
+  };
+
+  const [tab, setTab] = useState<'map' | 'vehicle' | 'trip' | 'plan'>('trip');
   const [showFilters, setShowFilters] = useState(false);
 
   // Vehicle profile
@@ -377,6 +411,26 @@ export default function EVChargingPlanner({
       localStorage.setItem('evProfile', JSON.stringify({ vehicleId, chargeMode, socPercent, milesRemaining, arrivalReserveSoc, autoPlanToReserve }));
     } catch { /* ignore */ }
   }, [vehicleId, chargeMode, socPercent, milesRemaining, arrivalReserveSoc, autoPlanToReserve]);
+
+  // Pre-seed a demo trip on load so the widget opens with a worked plan:
+  // LA -> Las Vegas needs a charging stop at the default 80% Model Y charge.
+  const seededRef = useRef(false);
+  useEffect(() => {
+    if (seededRef.current) return;
+    seededRef.current = true;
+    setOriginText('Los Angeles, CA');
+    setOrigin({ lat: 34.0522, lng: -118.2437 });
+    setDestText('Las Vegas, NV');
+    setDest({ lat: 36.1699, lng: -115.1398 });
+  }, []);
+  const seedRoutedRef = useRef(false);
+  useEffect(() => {
+    if (seedRoutedRef.current) return;
+    if (!origin || !dest) return;
+    seedRoutedRef.current = true;
+    getRoute().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origin, dest]);
 
   const currentSoc = useMemo(() => {
     if (chargeMode === 'soc') return clamp(socPercent, 1, 100);
@@ -624,11 +678,17 @@ export default function EVChargingPlanner({
     ]).filter((i) => i >= 0 && i < polyline.length);
 
     const distanceMiles = opts?.distanceMiles ?? 10;
-    const results = await Promise.all(
-      idxs.map((i) => fetchStationsNear(polyline[i], { merge: true, distanceMiles, max: 100 }))
-    );
+    // Sequential, and tolerant of individual failures: one rate-limited call
+    // must not sink the whole plan.
     const byId = new Map<string, Station>();
-    for (const list of results) for (const s of list) byId.set(s.id, s);
+    for (const i of idxs) {
+      try {
+        const list = await fetchStationsNear(polyline[i], { merge: true, distanceMiles, max: 100 });
+        for (const st of list) byId.set(st.id, st);
+      } catch {
+        // skip this sample point
+      }
+    }
     return Array.from(byId.values());
   };
 
@@ -714,10 +774,15 @@ export default function EVChargingPlanner({
           bestIdx = i;
         }
 
-        // If destination is within reach, finish
+        // Finish only when the destination is in reach AND the arrival charge
+        // meets the user's "arrive with" reserve; otherwise plan another stop.
         const milesToDestFromHere = haversineMiles(route.polyline[bestIdx], dest);
-        if (accMiles + milesToDestFromHere <= legRangeMiles * 1.05) {
-          stops.push({ type: 'destination', name: 'Destination', lat: dest.lat, lng: dest.lng, arriveSoc: endSoc, departSoc: endSoc, chargeMinutes: 0 });
+        const finalLegMiles = accMiles + milesToDestFromHere;
+        const finalKWhUsed = finalLegMiles / vehicle.efficiencyMiPerKWh;
+        const finalPct = currentSocPct - (finalKWhUsed / vehicle.batteryKWh) * 100; // allow negative
+        const reservePct = clamp(arrivalReserveSoc, 0, 80);
+        if (finalLegMiles <= legRangeMiles * 1.05 && finalPct >= reservePct - 0.5) {
+          stops.push({ type: 'destination', name: 'Destination', lat: dest.lat, lng: dest.lng, arriveSoc: finalPct, departSoc: finalPct, chargeMinutes: 0 });
           const summary = { driveMinutes: Math.round(route.seconds / 60), chargeMinutes: Math.round(chargeMinutesTotal), stops: stops.filter(s => s.type === 'charger').length };
           setBasePlanStops(stops);
           setBasePlanSummary(summary);
@@ -878,11 +943,11 @@ export default function EVChargingPlanner({
       // - start with 10 miles (nearby)
       // - broaden to 25 miles for better browsing
       // - if Tesla results are still sparse, broaden to 50 miles (Tesla-only filter can be very limiting depending on data coverage)
-      const near = await fetchStationsNear(dest, { distanceMiles: 10, max: 100 });
-      const broad = await fetchStationsNear(dest, { merge: true, distanceMiles: 25, max: 100 });
+      const near = await fetchStationsNear(dest, { distanceMiles: 10, max: 100 }).catch(() => []);
+      const broad = await fetchStationsNear(dest, { merge: true, distanceMiles: 25, max: 100 }).catch(() => []);
       const teslaCount = [...near, ...broad].filter(s => s.network === 'Tesla').length;
       if (networkFilter === 'Tesla' && teslaCount < 12) {
-        await fetchStationsNear(dest, { merge: true, distanceMiles: 50, max: 100 });
+        await fetchStationsNear(dest, { merge: true, distanceMiles: 50, max: 100 }).catch(() => {});
       }
 
       if (miles != null) {
@@ -908,6 +973,8 @@ export default function EVChargingPlanner({
         // Users can then skip/replace/add chargers and immediately see the impact.
         if ((opts?.autoPlan ?? true) && computedPolyline.length > 1 && seconds != null) {
           await planTripWithRoute({ polyline: computedPolyline, miles, seconds });
+          // Show the finished plan right away.
+          setTab('plan');
         }
       }
     } catch {
@@ -1086,9 +1153,157 @@ export default function EVChargingPlanner({
     return { driveMin, range };
   }, [routeMiles, routeSeconds, availableRangeMiles]);
 
+  const planSummaryCard = planSummary && planStops ? (
+                  <div className="rounded-2xl p-3" style={{ background: 'var(--bg-widget)', border: `1px solid ${border}` }}>
+                    <div>
+                      <div className="text-xs font-semibold tracking-wider uppercase" style={{ color: textMuted }}>
+                        Plan summary
+                      </div>
+                      <div className="text-xs font-semibold mt-0.5 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
+                        {planSummary.stops} {planSummary.stops === 1 ? 'stop' : 'stops'} · {fmtDur(planSummary.driveMinutes)} drive · {fmtDur(planSummary.chargeMinutes)} charge
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const destStop = planStops.findLast?.((x: any) => x.type === 'destination') || planStops[planStops.length - 1];
+                      const destSoc = destStop?.type === 'destination' ? Number(destStop.arriveSoc) : NaN;
+                      if (!Number.isFinite(destSoc)) return null;
+                      const reservePct = clamp(arrivalReserveSoc, 0, 80);
+                      if (destSoc < 0) {
+                        return (
+                          <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)' }}>
+                            <div className="text-xs font-semibold" style={{ color: textMain }}>
+                              Plan is not feasible (arrival charge is negative). Add/replace a charger stop.
+                            </div>
+                          </div>
+                        );
+                      }
+                      if (destSoc < reservePct - 0.5) {
+                        return (
+                          <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.30)' }}>
+                            <div className="text-xs font-semibold" style={{ color: textMain }}>
+                              Arrives at {destSoc.toFixed(0)}%, below your {reservePct}% reserve. Add/replace a charger stop.
+                            </div>
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
+
+                    <div className="mt-3">
+                      {planStops.map((p, idx) => {
+                        const isLast = idx === planStops.length - 1;
+                        const nodeBg =
+                          p.type === 'origin' ? '#16A34A' : p.type === 'destination' ? '#DC2626' : accentColor;
+                        return (
+                        <div key={idx} className="relative pl-9" style={{ paddingBottom: isLast ? 0 : 8 }}>
+                          {!isLast && (
+                            <span
+                              className="absolute w-px"
+                              style={{ left: 12, top: 30, bottom: -4, backgroundColor: border }}
+                            />
+                          )}
+                          <span
+                            className="absolute flex items-center justify-center rounded-full"
+                            style={{ left: 0, top: 10, width: 25, height: 25, backgroundColor: nodeBg, border: '2px solid var(--bg-widget)' }}
+                          >
+                            {p.type === 'charger' ? (
+                              <PlugZap className="w-3.5 h-3.5 text-white" />
+                            ) : p.type === 'origin' ? (
+                              <Route className="w-3 h-3 text-white" />
+                            ) : (
+                              <MapPin className="w-3 h-3 text-white" />
+                            )}
+                          </span>
+                          <div className="rounded-xl p-3" style={{ background: bgPanel, border: `1px solid ${border}` }}>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold truncate" style={{ color: textMain }}>
+                                {p.type === 'charger' ? `Stop ${planStops.slice(0, idx + 1).filter(x => x.type === 'charger').length}: ${p.name}` : p.type === 'origin' ? 'Origin' : 'Destination'}
+                              </div>
+                              {p.type === 'origin' && originText ? (
+                                <div className="text-xs mt-0.5 truncate" style={{ color: textMuted }}>
+                                  {originText}
+                                </div>
+                              ) : null}
+                              {p.type === 'destination' && destText ? (
+                                <div className="text-xs mt-0.5 truncate" style={{ color: textMuted }}>
+                                  {destText}
+                                </div>
+                              ) : null}
+                              {p.station?.addressLine ? (
+                                <div className="text-xs mt-0.5 truncate" style={{ color: textMuted }}>
+                                  {p.station.addressLine}
+                                </div>
+                              ) : null}
+                            </div>
+                            {p.type === 'charger' ? (
+                              <div className="text-right flex-shrink-0">
+                                <div className="text-xs font-bold tabular-nums" style={{ color: accentColor }}>
+                                  +{fmtDur(p.chargeMinutes)} charge
+                                </div>
+                                <div className="text-xs mt-1 inline-flex items-center gap-1 tabular-nums font-semibold">
+                                  <span style={{ color: socColor(p.arriveSoc) }}>{p.arriveSoc.toFixed(0)}%</span>
+                                  <span style={{ color: textMuted }}>→</span>
+                                  <span style={{ color: socColor(p.departSoc) }}>{p.departSoc.toFixed(0)}%</span>
+                                </div>
+                              </div>
+                            ) : p.type === 'origin' ? (
+                              <SocChip soc={Number(p.arriveSoc)} />
+                            ) : (
+                              <SocChip soc={Number(p.arriveSoc)} />
+                            )}
+                          </div>
+
+                          {p.type === 'charger' && p.station?.id && (
+                            <div className="mt-2 flex items-center justify-between gap-2">
+                              <div className="text-[11px]" style={{ color: textMuted }}>
+                                {p.station.network} • {p.station.connectors.join('/')} • {p.station.maxPowerKW.toFixed(0)}kW
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (typeof p.planStopIndex !== 'number') return;
+                                    setSkippedStopIdxs((prev) =>
+                                      prev.includes(p.planStopIndex!) ? prev : [...prev, p.planStopIndex!]
+                                    );
+                                    if (basePlanStops) {
+                                      const next = recomputeStopsAfterSkips(basePlanStops, new Set([...skippedStopIdxs, p.planStopIndex]));
+                                      setPlanStops(next.stops);
+                                      if (next.summary) setPlanSummary(next.summary as any);
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:opacity-80"
+                                  style={{ background: bgPanel, border: `1px solid ${border}`, color: 'var(--text-secondary)' }}
+                                >
+                                  Skip
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReplacingStopIdx(typeof p.planStopIndex === 'number' ? p.planStopIndex : 0);
+                                    setTab('map');
+                                  }}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:brightness-110 transition-all"
+                                  style={{ background: `${accentColor}12`, border: `1px solid ${accentColor}35`, color: accentColor }}
+                                >
+                                  Replace
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                          </div>
+                        </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+  ) : null;
+
   return (
     <div
-      className="prism-widget w-full md:w-[990px]"
+      className="prism-widget w-full md:w-[1180px]"
       {...prismWidgetThemeProps(darkMode)}
       style={{
         fontFamily: fontFamily || 'var(--brand-font)',
@@ -1112,32 +1327,34 @@ export default function EVChargingPlanner({
               </div>
             </div>
 
-            <div className="mt-3 flex items-center gap-2">
-              {(
-                [
-                  { id: 'trip' as const, label: 'Trip', icon: Route },
-                  { id: 'map' as const, label: 'Chargers', icon: MapPin },
-                  { id: 'vehicle' as const, label: 'Vehicle', icon: Bolt },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id)}
-                  className="flex-1 px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 hover:opacity-80"
-                  style={{
-                    background: tab === t.id ? `${accentColor}18` : bgPanel,
-                    border: `1px solid ${tab === t.id ? `${accentColor}45` : border}`,
-                    color: tab === t.id ? accentColor : 'var(--text-secondary)',
-                  }}
-                >
-                  <t.icon className="w-4 h-4" />
-                  {t.label}
-                </button>
-              ))}
+            <div className="mt-3 flex items-center gap-1.5">
+              <div className="flex p-1 rounded-xl gap-0.5 flex-1 min-w-0" style={{ background: 'var(--bg-input)' }}>
+                {(
+                  [
+                    { id: 'trip' as const, label: 'Trip', icon: Route },
+                    { id: 'plan' as const, label: 'Plan', icon: BatteryCharging },
+                    { id: 'map' as const, label: 'Chargers', icon: MapPin },
+                    { id: 'vehicle' as const, label: 'Vehicle', icon: Bolt },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id)}
+                    className="flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg text-[11px] font-medium transition-colors hover:opacity-80 min-w-0"
+                    style={{
+                      background: tab === t.id ? `${accentColor}1F` : 'transparent',
+                      color: tab === t.id ? accentColor : textMuted,
+                    }}
+                  >
+                    <t.icon className="w-3.5 h-3.5 flex-shrink-0" />
+                    {t.label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
-                className="px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 hover:opacity-80"
+                className="px-2.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-80 flex-shrink-0"
                 onClick={() => setShowFilters(v => !v)}
                 style={{ background: bgPanel, border: `1px solid ${border}`, color: 'var(--text-secondary)' }}
                 title="Filters"
@@ -1177,8 +1394,8 @@ export default function EVChargingPlanner({
                     <select
                       value={networkFilter}
                       onChange={(e) => setNetworkFilter(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold outline-none"
-                      style={{ background: bgPanel, border: `1px solid ${border}`, color: textMain }}
+                      className="w-full pl-3 pr-9 py-2.5 rounded-xl text-sm font-semibold outline-none appearance-none"
+                      style={selectStyle}
                     >
                       <option value="Tesla">Tesla</option>
                       <option value="all">All networks</option>
@@ -1281,8 +1498,8 @@ export default function EVChargingPlanner({
                 <select
                   value={vehicleId}
                   onChange={(e) => setVehicleId(e.target.value as VehiclePresetId)}
-                  className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold outline-none"
-                  style={{ background: bgPanel, border: `1px solid ${border}`, color: textMain }}
+                  className="w-full pl-3 pr-9 py-2.5 rounded-xl text-sm font-semibold outline-none appearance-none"
+                  style={selectStyle}
                 >
                   {VEHICLES.map(v => (
                     <option key={v.id} value={v.id}>{v.name}</option>
@@ -1479,106 +1696,21 @@ export default function EVChargingPlanner({
                   {/* Removed the "Charging required" banner — the plan summary below is the source of truth */}
                 </div>
 
-                {planSummary && planStops && (
-                  <div className="rounded-2xl p-3" style={{ background: 'var(--bg-widget)', border: `1px solid ${border}` }}>
-                    <div className="flex items-center justify-between">
-                      <div className="text-xs font-semibold tracking-wider uppercase" style={{ color: textMuted }}>
-                        Plan summary
-                      </div>
-                      <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                        {planSummary.stops} stops • {planSummary.driveMinutes}m drive • {planSummary.chargeMinutes}m charge
-                      </div>
-                    </div>
-
-                    {(() => {
-                      const destStop = planStops.findLast?.((x: any) => x.type === 'destination') || planStops[planStops.length - 1];
-                      const destSoc = destStop?.type === 'destination' ? Number(destStop.arriveSoc) : NaN;
-                      const bad = Number.isFinite(destSoc) && destSoc < 0;
-                      if (!bad) return null;
-                      return (
-                        <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)' }}>
-                          <div className="text-xs font-semibold" style={{ color: textMain }}>
-                            Plan is not feasible (arrival charge is negative). Add/replace a charger stop.
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    <div className="mt-3 space-y-2">
-                      {planStops.map((p, idx) => (
-                        <div key={idx} className="rounded-xl p-3" style={{ background: bgPanel, border: `1px solid ${border}` }}>
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="text-sm font-semibold truncate" style={{ color: textMain }}>
-                                {p.type === 'charger' ? `Stop ${planStops.slice(0, idx + 1).filter(x => x.type === 'charger').length}: ${p.name}` : p.type === 'origin' ? 'Origin' : 'Destination'}
-                              </div>
-                              {p.station?.addressLine ? (
-                                <div className="text-xs mt-0.5 truncate" style={{ color: textMuted }}>
-                                  {p.station.addressLine}
-                                </div>
-                              ) : null}
-                            </div>
-                            {p.type === 'charger' ? (
-                              <div className="text-right">
-                                <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                                  {p.chargeMinutes}m charge
-                                </div>
-                                <div className="text-xs mt-0.5" style={{ color: textMuted }}>
-                                  {p.arriveSoc.toFixed(0)}% → {p.departSoc.toFixed(0)}%
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="text-xs font-semibold" style={{ color: Number(p.arriveSoc) < 0 ? '#ef4444' : 'var(--text-secondary)' }}>
-                                {Number(p.arriveSoc) < 0 ? `${p.arriveSoc.toFixed(0)}%` : `${p.arriveSoc.toFixed(0)}%`}
-                              </div>
-                            )}
-                          </div>
-
-                          {p.type === 'charger' && p.station?.id && (
-                            <div className="mt-2 flex items-center justify-between gap-2">
-                              <div className="text-[11px]" style={{ color: textMuted }}>
-                                {p.station.network} • {p.station.connectors.join('/')} • {p.station.maxPowerKW.toFixed(0)}kW
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (typeof p.planStopIndex !== 'number') return;
-                                    setSkippedStopIdxs((prev) =>
-                                      prev.includes(p.planStopIndex!) ? prev : [...prev, p.planStopIndex!]
-                                    );
-                                    if (basePlanStops) {
-                                      const next = recomputeStopsAfterSkips(basePlanStops, new Set([...skippedStopIdxs, p.planStopIndex]));
-                                      setPlanStops(next.stops);
-                                      if (next.summary) setPlanSummary(next.summary as any);
-                                    }
-                                  }}
-                                  className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:opacity-80"
-                                  style={{ background: bgPanel, border: `1px solid ${border}`, color: 'var(--text-secondary)' }}
-                                >
-                                  Skip
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setReplacingStopIdx(typeof p.planStopIndex === 'number' ? p.planStopIndex : 0);
-                                    setTab('map');
-                                  }}
-                                  className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:brightness-110 transition-all"
-                                  style={{ background: `${accentColor}12`, border: `1px solid ${accentColor}35`, color: accentColor }}
-                                >
-                                  Replace
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </>
             )}
+
+            {tab === 'plan' &&
+              (planSummaryCard ?? (
+                <div className="rounded-2xl p-6 text-center" style={{ background: 'var(--bg-widget)', border: `1px solid ${border}` }}>
+                  <BatteryCharging className="w-6 h-6 mx-auto mb-2" style={{ color: textMuted }} />
+                  <div className="text-sm font-semibold" style={{ color: textMain }}>
+                    No plan yet
+                  </div>
+                  <div className="text-xs mt-1" style={{ color: textMuted }}>
+                    {planning ? 'Planning your trip…' : 'Plan a trip to see charging stops and arrival charge here.'}
+                  </div>
+                </div>
+              ))}
 
             {tab === 'map' && (
               <div className="rounded-2xl p-3" style={{ background: 'var(--bg-widget)', border: `1px solid ${border}` }}>
@@ -1632,7 +1764,7 @@ export default function EVChargingPlanner({
                             setStopOverrides((prev) => ({ ...prev, [idx]: selectedStationId }));
                             setReplacingStopIdx(null);
                             planTrip().catch(() => {});
-                            setTab('trip');
+                            setTab('plan');
                           }}
                           className="w-full px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-110 transition-all"
                           style={{ background: accentColor, color: 'white' }}
@@ -1762,7 +1894,7 @@ export default function EVChargingPlanner({
                                     setStopOverrides((prev) => ({ ...prev, 0: s.id }));
                                     setSkippedStopIdxs([]);
                                     planTrip().catch(() => {});
-                                    setTab('trip');
+                                    setTab('plan');
                                   }}
                                   className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:opacity-80"
                                   style={{ background: bgPanel, border: `1px solid ${border}`, color: 'var(--text-secondary)' }}
