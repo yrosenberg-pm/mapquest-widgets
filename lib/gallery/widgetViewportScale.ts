@@ -62,6 +62,9 @@ export function widgetViewportShellStyle(scaledLayoutHeight: number | null): CSS
     overflow: 'hidden',
     display: 'flex',
     justifyContent: 'center',
+    // Default stretch would clamp the frame to this stale height, so the
+    // measurer could never see the widget grow (shell height deadlocks tiny).
+    alignItems: 'flex-start',
     transition: 'height 180ms ease',
   };
 }

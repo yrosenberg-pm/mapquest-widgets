@@ -298,6 +298,36 @@ async function fetchOverpassBoundary(name: string, lat: number, lon: number): Pr
   }
 }
 
+
+// ─────────── Geometry simplification ───────────
+
+const MAX_RING_POINTS = 1800;
+
+/** Evenly thin a ring that has far more points than any widget needs to draw. */
+function thinRing(ring: number[][]): number[][] {
+  if (ring.length <= MAX_RING_POINTS) return ring;
+  const step = Math.ceil(ring.length / MAX_RING_POINTS);
+  const out: number[][] = [];
+  for (let i = 0; i < ring.length; i += step) out.push(ring[i]);
+  if (out[out.length - 1] !== ring[ring.length - 1]) out.push(ring[ring.length - 1]);
+  return out;
+}
+
+/** Cap polygon detail: a state boundary can arrive with 45k+ points and choke the client. */
+function simplifyGeometry(geometry: any): any {
+  if (!geometry) return geometry;
+  if (geometry.type === 'Polygon') {
+    return { ...geometry, coordinates: geometry.coordinates.map(thinRing) };
+  }
+  if (geometry.type === 'MultiPolygon') {
+    return {
+      ...geometry,
+      coordinates: geometry.coordinates.map((poly: number[][][]) => poly.map(thinRing)),
+    };
+  }
+  return geometry;
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const type = searchParams.get('type'); // zip | city | state
@@ -331,7 +361,7 @@ export async function GET(request: NextRequest) {
           const feat = tigerData.features?.[0];
           if (feat?.geometry) {
             const label = feat.properties?.NAME?.replace(/ (city|town|village|borough|CDP)$/i, '') || cityName;
-            return NextResponse.json({ label, geometry: feat.geometry }, { headers: CACHE_HEADER });
+            return NextResponse.json({ label, geometry: simplifyGeometry(feat.geometry) }, { headers: CACHE_HEADER });
           }
         }
       } catch { /* fall through to Nominatim */ }
@@ -347,7 +377,7 @@ export async function GET(request: NextRequest) {
       const item = data[0];
       if (!item?.geojson) return NextResponse.json({ error: 'City not found' }, { status: 404 });
       const label = item.display_name?.split(',').slice(0, 2).join(',').trim() || q;
-      return NextResponse.json({ label, geometry: item.geojson }, { headers: CACHE_HEADER });
+      return NextResponse.json({ label, geometry: simplifyGeometry(item.geojson) }, { headers: CACHE_HEADER });
     }
 
     if (type === 'state') {
@@ -358,7 +388,7 @@ export async function GET(request: NextRequest) {
       const item = data[0];
       if (!item?.geojson) return NextResponse.json({ error: 'State not found' }, { status: 404 });
       const label = item.display_name?.split(',')[0]?.trim() || q;
-      return NextResponse.json({ label, geometry: item.geojson }, { headers: CACHE_HEADER });
+      return NextResponse.json({ label, geometry: simplifyGeometry(item.geojson) }, { headers: CACHE_HEADER });
     }
 
     if (type === 'neighborhood') {
@@ -380,7 +410,7 @@ export async function GET(request: NextRequest) {
       const isCityOrLarger = ['city', 'town', 'state', 'county', 'country'].includes(addrType);
 
       if (!isCityOrLarger && item.geojson && (item.geojson.type === 'Polygon' || item.geojson.type === 'MultiPolygon')) {
-        return NextResponse.json({ label, geometry: item.geojson }, { headers: CACHE_HEADER });
+        return NextResponse.json({ label, geometry: simplifyGeometry(item.geojson) }, { headers: CACHE_HEADER });
       }
 
       // Nominatim matched a city/admin boundary, not a neighborhood — bail so the city handler can take over
@@ -429,7 +459,7 @@ export async function GET(request: NextRequest) {
       // 3. Overpass for OSM boundary=place polygon
       const overpassGeo = await fetchOverpassBoundary(nbName, lat, lon);
       if (overpassGeo) {
-        return NextResponse.json({ label, geometry: overpassGeo }, { headers: CACHE_HEADER });
+        return NextResponse.json({ label, geometry: simplifyGeometry(overpassGeo) }, { headers: CACHE_HEADER });
       }
 
       // 4. ZIP code fallback — Nominatim often includes the postcode even when no polygon exists
@@ -442,7 +472,7 @@ export async function GET(request: NextRequest) {
             const tigerData = await tigerRes.json();
             const feat = tigerData.features?.[0];
             if (feat?.geometry) {
-              return NextResponse.json({ label, geometry: feat.geometry }, { headers: CACHE_HEADER });
+              return NextResponse.json({ label, geometry: simplifyGeometry(feat.geometry) }, { headers: CACHE_HEADER });
             }
           }
         } catch { /* fall through to circle */ }

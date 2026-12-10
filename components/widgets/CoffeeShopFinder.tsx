@@ -38,7 +38,6 @@ interface CoffeeShopFinderProps extends DemoMapProps {
 }
 
 const DEFAULT_ACCENT = '#8B6914';
-const GENERIC_SHOP_NAME = 'Coffee Shop';
 
 function coffeePinIconDataUri(accent: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">
@@ -115,8 +114,8 @@ export default function CoffeeShopFinder({
 
       if (results.length === 0) return [];
 
-      return results
-        .map((item, idx) => {
+      const mapped = results
+        .map((item) => {
           const coords = item.place?.geometry?.coordinates || [];
           const props = (item.place?.properties as Record<string, unknown>) || {};
 
@@ -125,9 +124,11 @@ export default function CoffeeShopFinder({
             distance = calculateDistance(userLocation.lat, userLocation.lng, coords[1], coords[0]);
           }
 
+          const realName =
+            (typeof props.name === 'string' && props.name) || item.name || '';
           return {
-            id: `coffee-${coords[1]?.toFixed(4)}-${coords[0]?.toFixed(4)}-${idx}`,
-            name: GENERIC_SHOP_NAME,
+            id: `coffee-${coords[1]?.toFixed(4)}-${coords[0]?.toFixed(4)}-${realName.toLowerCase()}`,
+            name: realName,
             address: String(props.street || item.displayString || ''),
             city: String(props.city || ''),
             state: String(props.state || props.stateCode || ''),
@@ -137,7 +138,28 @@ export default function CoffeeShopFinder({
             distance,
           };
         })
-        .filter((store) => store.lat !== 0 && store.lng !== 0);
+        .filter((store) => store.lat !== 0 && store.lng !== 0)
+        // Drop MapQuest's unnamed generic category rows ("Coffee Shop"): they
+        // carry no real place and often duplicate a named row at the address.
+        .filter((store) => {
+          const n = store.name.trim().toLowerCase();
+          return n.length > 0 && n !== 'coffee shop' && n !== 'coffee shops' && n !== store.address.trim().toLowerCase();
+        });
+
+      // MapQuest often returns the same business several times (one row per
+      // SIC listing). Keep the first row per name + block-level coordinates,
+      // and per address when two rows share a street address.
+      const seen = new Set<string>();
+      return mapped.filter((store) => {
+        const addr = store.address.trim().toLowerCase();
+        const keys = [
+          `${store.name.toLowerCase()}|${store.lat.toFixed(3)}|${store.lng.toFixed(3)}`,
+          ...(addr ? [`${store.name.toLowerCase()}|${addr}`] : []),
+        ];
+        if (keys.some((k) => seen.has(k))) return false;
+        keys.forEach((k) => seen.add(k));
+        return true;
+      });
     } catch (err) {
       console.error('Error loading coffee shops:', err);
       return [];

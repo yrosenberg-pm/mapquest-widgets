@@ -1,7 +1,7 @@
 // components/widgets/MultiZoneCoverage.tsx
 'use client';
 
-import { useState, useCallback, useMemo, useRef } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {  Loader2, Search, Plus, X, Eye, EyeOff, Layers, MapPin, Trash2,
   CheckCircle2, XCircle, Mail, ClipboardPaste,
 } from 'lucide-react';
@@ -50,13 +50,27 @@ const US_STATES = new Set([
   'wisconsin','wyoming',
 ]);
 
+const US_STATE_ABBREVS: Record<string, string> = {
+  al:'Alabama', ak:'Alaska', az:'Arizona', ar:'Arkansas', ca:'California', co:'Colorado', ct:'Connecticut',
+  de:'Delaware', fl:'Florida', ga:'Georgia', hi:'Hawaii', id:'Idaho', il:'Illinois', in:'Indiana', ia:'Iowa',
+  ks:'Kansas', ky:'Kentucky', la:'Louisiana', me:'Maine', md:'Maryland', ma:'Massachusetts', mi:'Michigan',
+  mn:'Minnesota', ms:'Mississippi', mo:'Missouri', mt:'Montana', ne:'Nebraska', nv:'Nevada', nh:'New Hampshire',
+  nj:'New Jersey', nm:'New Mexico', ny:'New York', nc:'North Carolina', nd:'North Dakota', oh:'Ohio',
+  ok:'Oklahoma', or:'Oregon', pa:'Pennsylvania', ri:'Rhode Island', sc:'South Carolina', sd:'South Dakota',
+  tn:'Tennessee', tx:'Texas', ut:'Utah', vt:'Vermont', va:'Virginia', wa:'Washington', wv:'West Virginia',
+  wi:'Wisconsin', wy:'Wyoming',
+};
+
 const NEIGHBORHOOD_HINTS = /\b(district|heights|hill|hills|village|park|square|quarter|landing|point|beach|terrace|hollow|grove|glen|gardens|flats|crossing|commons|addition)\b/i;
 
 function detectType(query: string): { type: Zone['type']; normalized: string } {
   const trimmed = query.trim();
   if (/^\d{5}(,|\s|$)/.test(trimmed)) return { type: 'zip', normalized: trimmed.slice(0, 5) };
-  const lower = trimmed.toLowerCase();
-  if (US_STATES.has(lower)) return { type: 'state', normalized: trimmed };
+  // Autocomplete picks arrive as "Texas, United States" / "TX, United States".
+  const noCountry = trimmed.replace(/,\s*(united states( of america)?|usa|us)\s*$/i, '').trim();
+  const lower = noCountry.toLowerCase();
+  if (US_STATES.has(lower)) return { type: 'state', normalized: noCountry };
+  if (US_STATE_ABBREVS[lower]) return { type: 'state', normalized: US_STATE_ABBREVS[lower] };
   if (/county/i.test(trimmed)) return { type: 'county', normalized: trimmed };
   if (NEIGHBORHOOD_HINTS.test(trimmed)) return { type: 'neighborhood', normalized: trimmed };
   return { type: 'city', normalized: trimmed };
@@ -318,6 +332,43 @@ export default function MultiZoneCoverage({
     }
   }, [zones]);
 
+  // ── demo pre-seed: a few downtown Seattle ZIPs plus a live coverage check ──
+  const DEMO_SEED_ZIPS = ['98101', '98104', '98121'];
+  const DEMO_SEED_ADDRESS = '1912 Pike Pl, Seattle, WA 98101';
+  const seededRef = useRef(false);
+  const seedCheckPendingRef = useRef(false);
+
+  useEffect(() => {
+    if (seededRef.current || zones.length > 0) return;
+    seededRef.current = true;
+    (async () => {
+      const fetched: Zone[] = [];
+      for (const zip of DEMO_SEED_ZIPS) {
+        const result = await fetchBoundary('zip', zip);
+        if (result) {
+          fetched.push({
+            id: `zip-${zip}`, name: result.label, type: 'zip',
+            color: nextColor(), coordinates: result.coords, visible: true,
+          });
+        }
+      }
+      if (fetched.length > 0) {
+        setZones(prev => (prev.length > 0 ? prev : fetched));
+        setCustAddress(DEMO_SEED_ADDRESS);
+        seedCheckPendingRef.current = true;
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (seedCheckPendingRef.current && zones.length > 0) {
+      seedCheckPendingRef.current = false;
+      checkCoverage(DEMO_SEED_ADDRESS);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zones]);
+
   // ── config map data ──
   const configPolygons = useMemo(() => {
     return zones.filter(z => z.visible).map(z => ({
@@ -547,7 +598,7 @@ export default function MultiZoneCoverage({
               onBoundsChange={handleConfigBoundsChange}
             />
             {zones.length > 0 && (
-              <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-semibold shadow" style={{ background: bgWidget, color: textMain, border: `1px solid ${border}` }}>
+              <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-semibold shadow" style={{ background: bgWidget, color: textMain, border: `1px solid ${border}` }}>
                 {zones.filter(z => z.visible).length} zone{zones.filter(z => z.visible).length !== 1 ? 's' : ''}
               </div>
             )}
