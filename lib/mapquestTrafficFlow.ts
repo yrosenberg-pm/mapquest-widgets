@@ -555,16 +555,10 @@ export function buildOfficialTrafficSegmentsFromDirectionsResult(input: {
     time: input.timeSeconds,
     realTime: input.realTimeSeconds,
   });
-  if (segments.length === 0) {
-    return [
-      {
-        coords: input.shapePoints,
-        color: MQ_TRAFFIC_FLOW_COLORS.green!,
-        weight: 6,
-        opacity: 0.95,
-      },
-    ];
-  }
+  // No congestion data in the response? Return nothing rather than painting a
+  // fake "all clear" green over the whole route — callers (MapQuestMap) then
+  // fall back to the Traffic v2 Flow ribbon, which carries real conditions.
+  if (segments.length === 0) return [];
 
   return segments.map((s) => ({
     ...s,

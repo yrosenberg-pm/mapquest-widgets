@@ -1636,9 +1636,9 @@ export default function RouteWeatherAlerts({
             routeType="fastest"
           />
 
-          {/* Favorites — floating collapsible, top-right of map */}
+          {/* Favorites — floating collapsible, bottom-right of map (clear of the zoom controls) */}
           <div
-            className="absolute top-3 right-3 z-[1001] w-[min(calc(100%-24px),288px)]"
+            className="absolute bottom-3 right-3 z-[1001] w-[min(calc(100%-24px),288px)]"
             style={{ pointerEvents: 'auto' }}
           >
             <div
@@ -1673,10 +1673,11 @@ export default function RouteWeatherAlerts({
                     {favoritePlaces.length}
                   </span>
                 ) : null}
+                {/* Panel sits at the bottom of the map, so closed points up (it opens upward). */}
                 {favoritesPanelOpen ? (
-                  <ChevronUp className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />
-                ) : (
                   <ChevronDown className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />
+                ) : (
+                  <ChevronUp className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />
                 )}
               </button>
               {favoritesPanelOpen ? (
