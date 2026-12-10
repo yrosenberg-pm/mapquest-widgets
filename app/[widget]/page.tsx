@@ -29,6 +29,7 @@ import {
   MultiStopPlanner,
   ListingTourPlanner,
   DeliveryETA,
+  SmartDispatch,
   InstacartDeliveryETA,
   NHLArenaExplorer,
   HereIsolineWidget,
@@ -68,6 +69,7 @@ const VALID_WIDGETS = [
   'multistop',
   'listing-tour',
   'delivery',
+  'smart-dispatch',
   'instacart',
   'isoline',
   'isoline-overlap',
@@ -312,6 +314,8 @@ export default function WidgetPage() {
         return <ListingTourPlanner key={widgetKey} {...commonProps} />;
       case 'delivery':
         return <DeliveryETA key={widgetKey} {...commonProps} {...loc} destinationAddress={demoRegion.deliveryDestination} />;
+      case 'smart-dispatch':
+        return <SmartDispatch key={widgetKey} {...commonProps} {...loc} />;
       case 'instacart':
         return <InstacartDeliveryETA key={widgetKey} {...commonProps} {...loc} destinationAddress={demoRegion.deliveryDestination} />;
       case 'isoline':

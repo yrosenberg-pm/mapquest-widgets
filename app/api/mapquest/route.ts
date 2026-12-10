@@ -496,6 +496,7 @@ export async function GET(request: NextRequest) {
         const locations = searchParams.get('locations')?.split('|') || [];
         const routeType = searchParams.get('routeType') || 'fastest';
         const allToAll = searchParams.get('allToAll') === 'true';
+        const manyToOne = searchParams.get('manyToOne') === 'true';
         
         // Route matrix uses POST with JSON body
         url = `${ENDPOINTS.routematrix}?key=${apiKey}`;
@@ -510,6 +511,7 @@ export async function GET(request: NextRequest) {
             options: {
               routeType,
               allToAll,
+              manyToOne,
               unit: 'm',
             },
           }),
@@ -531,6 +533,10 @@ export async function GET(request: NextRequest) {
           options: {
             routeType: 'fastest',
             unit: 'm',
+            fullShape: true,
+            shapeFormat: 'raw',
+            generalize: 0,
+            useTraffic: true,
           },
         };
         

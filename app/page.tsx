@@ -4,7 +4,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Settings, X, Check, Sun, Moon, Palette, Type, Square, Building2, Link2, Loader2, Menu, ChevronDown, ChevronLeft, ChevronRight, Navigation, Route, Waypoints, Truck, AlertTriangle, CloudSun, Clock, MapPin, Package, ShoppingBag, BatteryCharging, Bike, Coffee, Train, ParkingCircle, Hammer, HardHat, LandPlot, DollarSign, House, Search, Combine, Hexagon, Paintbrush, Network, ScanEye, Store, RotateCcw, LucideIcon } from 'lucide-react';
+import { Settings, X, Check, Sun, Moon, Palette, Type, Square, Building2, Link2, Loader2, Menu, ChevronDown, ChevronLeft, ChevronRight, Navigation, Route, Waypoints, Truck, AlertTriangle, CloudSun, Clock, MapPin, Package, ShoppingBag, BatteryCharging, Bike, Coffee, Train, ParkingCircle, Hammer, HardHat, LandPlot, DollarSign, House, Search, Combine, Hexagon, Paintbrush, Network, ScanEye, Store, RotateCcw, Zap, LucideIcon } from 'lucide-react';
 import { GalleryChromeProvider } from '@/lib/gallery/GalleryChromeContext';
 import { version as appVersion } from '../package.json';
 import { customRouteGalleryWaypoints } from '@/lib/gallery/customRouteGalleryDemo';
@@ -18,6 +18,7 @@ import {
   MultiStopPlanner,
   ListingTourPlanner,
   DeliveryETA,
+  SmartDispatch,
   InstacartDeliveryETA,
   NHLArenaExplorer,
   HereIsolineWidget,
@@ -80,6 +81,7 @@ type WidgetId =
   | 'multistop'
   | 'listing-tour'
   | 'delivery'
+  | 'smart-dispatch'
   | 'instacart'
   | 'route-weather'
   | 'isoline'
@@ -146,6 +148,7 @@ const WIDGETS: { id: WidgetId; name: string; description: string; section: Galle
   { id: 'zone-coverage' as WidgetId, name: 'Coverage Zone Builder', description: 'Multi-zone boundary visualization tool', section: 'places-search', menuLucide: Hexagon },
   { id: 'nhl' as WidgetId, name: 'NHL Arena Explorer', description: 'Explore all 32 NHL arenas with nearby amenities', section: 'places-search', isCustom: true, menuIcon: '/brand/nhl-shield.svg' },
   { id: 'delivery' as WidgetId, name: 'Delivery ETA', description: 'Real-time delivery tracking and estimates', section: 'delivery-commerce', menuLucide: Package },
+  { id: 'smart-dispatch' as WidgetId, name: 'Smart Dispatch', description: 'Assign the truly fastest driver with one Route Matrix call', section: 'delivery-commerce', menuLucide: Zap },
   { id: 'instacart' as WidgetId, name: 'Instacart Delivery', description: 'Grocery delivery tracking with Instacart branding', section: 'delivery-commerce', menuIcon: '/brand/instacart-carrot.svg' },
   { id: 'checkout' as WidgetId, name: 'Checkout Flow', description: 'Checkout demo with address validation + delivery map', section: 'delivery-commerce', menuLucide: ShoppingBag },
   { id: 'ev-charging' as WidgetId, name: 'EV Charging', description: 'Tesla-like trip planning with chargers + range checks', section: 'delivery-commerce', menuLucide: BatteryCharging },
@@ -988,6 +991,8 @@ function HomeContent() {
         return <ListingTourPlanner key={widgetKey} {...commonProps} {...galleryDemoProps} demoRegionId={demoRegionId} />;
       case 'delivery':
         return <DeliveryETA key={widgetKey} {...commonProps} {...loc} destinationAddress={demoRegion.deliveryDestination} />;
+      case 'smart-dispatch':
+        return <SmartDispatch key={widgetKey} {...commonProps} {...loc} />;
       case 'instacart':
         return <InstacartDeliveryETA key={widgetKey} {...commonProps} {...loc} destinationAddress={demoRegion.deliveryDestination} />;
       case 'isoline':

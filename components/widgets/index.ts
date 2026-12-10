@@ -13,6 +13,7 @@ export { default as MapillaryStreetViewShowcase } from './MapillaryStreetViewSho
 export { default as MultiStopPlanner } from './MultiStopPlanner';
 export { default as ListingTourPlanner } from './ListingTourPlanner';
 export { default as DeliveryETA } from './DeliveryETA';
+export { default as SmartDispatch } from './SmartDispatch';
 export { default as CommuteTimeCalculator } from './CommuteTimeCalculator';
 export { default as NHLArenaExplorer } from './NHLArenaExplorer';
 export { default as HereIsolineWidget } from './HereIsolineWidget';

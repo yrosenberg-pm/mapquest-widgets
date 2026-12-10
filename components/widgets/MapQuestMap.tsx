@@ -344,6 +344,10 @@ interface MapQuestMapProps {
   highlightedSegment?: number | null;
   stops?: { lat: number; lng: number }[];
   driverPosition?: { lat: number; lng: number };
+  /** Heading in degrees (0 = north) for the car icon; only used with driverIcon 'car'. */
+  driverBearing?: number;
+  /** 'truck' (default): pulsing badge. 'car': top-down car that rotates with driverBearing. */
+  driverIcon?: 'truck' | 'car';
   showTruckRestrictions?: boolean;
   skipPolygonFitBounds?: boolean;
   mapType?: 'map' | 'dark' | 'satellite' | 'hybrid';
@@ -605,6 +609,8 @@ export default function MapQuestMap({
   highlightedSegment = null,
   stops = [],
   driverPosition,
+  driverBearing,
+  driverIcon = 'truck',
   showTruckRestrictions = false,
   skipPolygonFitBounds = false,
   mapType: mapTypeProp,
@@ -1504,34 +1510,69 @@ export default function MapQuestMap({
     };
   }, [mapReady, clusterMarkers]);
 
+  const driverMarkerKeyRef = useRef('');
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
-    driverMarkerRef.current?.remove();
-    driverMarkerRef.current = null;
-    if (!driverPosition) return;
+    if (!driverPosition) {
+      driverMarkerRef.current?.remove();
+      driverMarkerRef.current = null;
+      driverMarkerKeyRef.current = '';
+      return;
+    }
 
-    const el = document.createElement('div');
-    el.className = 'modern-marker';
-    el.innerHTML = `
-      <div class="modern-marker-body" style="position: relative; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;">
-        <div style="position:absolute;width:48px;height:48px;border-radius:50%;background:${accentColor}30;animation:driver-pulse 2s ease-in-out infinite;"></div>
-        <div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg, ${accentColor} 0%, #1e40af 100%);border:3px solid white;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.3);">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
-        </div>
-      </div>`;
-    const tooltip = document.createElement('div');
-    tooltip.className = 'marker-tooltip-popup';
-    tooltip.innerHTML = markerTooltipHtml('Driver Location (Simulated)');
-    el.appendChild(tooltip);
+    const key = `${accentColor}|${driverIcon}|${basemapEpoch}`;
+    if (!driverMarkerRef.current || driverMarkerKeyRef.current !== key) {
+      driverMarkerRef.current?.remove();
+      const el = document.createElement('div');
+      el.className = 'modern-marker';
+      if (driverIcon === 'car') {
+        el.innerHTML = `
+          <div class="mq-driver-rot" style="width:34px;height:34px;will-change:transform;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35));">
+            <svg width="34" height="34" viewBox="0 0 24 24">
+              <rect x="7" y="2.5" width="10" height="19" rx="3.6" fill="${accentColor}" stroke="white" stroke-width="1.6"/>
+              <rect x="8.5" y="6.4" width="7" height="3.4" rx="1.2" fill="white" opacity="0.9"/>
+              <rect x="8.5" y="15.6" width="7" height="2.6" rx="1" fill="white" opacity="0.55"/>
+            </svg>
+          </div>`;
+        driverMarkerRef.current = addHtmlMarker(
+          mapRef.current,
+          driverPosition.lat,
+          driverPosition.lng,
+          el,
+          [17, 17],
+        );
+      } else {
+        el.innerHTML = `
+          <div class="modern-marker-body" style="position: relative; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;">
+            <div style="position:absolute;width:48px;height:48px;border-radius:50%;background:${accentColor}30;animation:driver-pulse 2s ease-in-out infinite;"></div>
+            <div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg, ${accentColor} 0%, #1e40af 100%);border:3px solid white;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.3);">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+            </div>
+          </div>`;
+        const tooltip = document.createElement('div');
+        tooltip.className = 'marker-tooltip-popup';
+        tooltip.innerHTML = markerTooltipHtml('Driver Location (Simulated)');
+        el.appendChild(tooltip);
+        driverMarkerRef.current = addHtmlMarker(
+          mapRef.current,
+          driverPosition.lat,
+          driverPosition.lng,
+          el,
+          [24, 24],
+        );
+      }
+      driverMarkerKeyRef.current = key;
+    } else {
+      driverMarkerRef.current.setLngLat([driverPosition.lng, driverPosition.lat]);
+    }
 
-    driverMarkerRef.current = addHtmlMarker(
-      mapRef.current,
-      driverPosition.lat,
-      driverPosition.lng,
-      el,
-      [24, 24],
-    );
-  }, [driverPosition, accentColor, mapReady, basemapEpoch]);
+    if (driverIcon === 'car' && typeof driverBearing === 'number') {
+      const rot = driverMarkerRef.current
+        .getElement()
+        .querySelector('.mq-driver-rot') as HTMLElement | null;
+      if (rot) rot.style.transform = `rotate(${driverBearing}deg)`;
+    }
+  }, [driverPosition, driverBearing, driverIcon, accentColor, mapReady, basemapEpoch]);
 
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
@@ -1706,7 +1747,6 @@ export default function MapQuestMap({
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
     const map = mapRef.current;
-    removeLayersAndSource(map, 'mq-polylines-');
     polylineClickRef.current = safePolylines;
 
     const features: GeoJSON.Feature[] = safePolylines
@@ -1726,7 +1766,12 @@ export default function MapQuestMap({
         },
       }));
 
-    if (!features.length) return;
+    if (!features.length) {
+      // Only tear the layer down when it empties: updating the source in place
+      // avoids a one-frame gap that flashed the route under the overlay.
+      removeLayersAndSource(map, 'mq-polylines-');
+      return;
+    }
 
     setGeoJsonSource(map, 'mq-polylines-src', { type: 'FeatureCollection', features });
     if (!map.getLayer('mq-polylines-main')) {
@@ -1742,13 +1787,14 @@ export default function MapQuestMap({
           'line-dasharray': ['case', ['==', ['get', 'dashed'], 1], ['literal', [10, 10]], ['literal', [1, 0]]],
         },
       });
-      moveLayerToTop(map, 'mq-polylines-main');
       map.on('click', 'mq-polylines-main', (e) => {
         const idx = e.features?.[0]?.properties?.idx;
         const pl = polylineClickRef.current[idx as number];
         if (pl?.onClick) pl.onClick(e.lngLat.lat, e.lngLat.lng);
       });
     }
+    // Keep overlays above a route line that may have been (re)drawn after them.
+    moveLayerToTop(map, 'mq-polylines-main');
   }, [safePolylines, mapReady, basemapEpoch]);
 
   useEffect(() => {

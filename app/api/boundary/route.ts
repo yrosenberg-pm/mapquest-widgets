@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import * as turf from '@turf/turf';
 
 const CACHE_HEADER = { 'Cache-Control': 'public, max-age=86400' };
 
@@ -301,6 +302,39 @@ async function fetchOverpassBoundary(name: string, lat: number, lon: number): Pr
 
 // ─────────── Geometry simplification ───────────
 
+/**
+ * TIGER ZCTAs are not clipped to the shoreline, so coastal ZIPs spill into
+ * bays and lakes. Subtract Census areal hydrography from the shape.
+ */
+async function clipWaterFromGeometry(geometry: any): Promise<any> {
+  try {
+    const feat = turf.feature(geometry);
+    const [xmin, ymin, xmax, ymax] = turf.bbox(feat);
+    const env = encodeURIComponent(JSON.stringify({ xmin, ymin, xmax, ymax }));
+    const url =
+      `https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Hydro/MapServer/1/query` +
+      `?geometry=${env}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects` +
+      `&outFields=NAME&f=geojson&outSR=4326&resultRecordCount=200`;
+    const res = await fetch(url);
+    if (!res.ok) return geometry;
+    const data = await res.json();
+    // Skip small ponds; only carve out water big enough to read on the map (> 0.2 km²).
+    const water = (data.features ?? []).filter(
+      (f: any) => f?.geometry && turf.area(f) > 200_000,
+    );
+    if (water.length === 0) return geometry;
+    let clipped: any = feat;
+    for (const w of water) {
+      const next = turf.difference(turf.featureCollection([clipped, w]));
+      if (!next) return geometry;
+      clipped = next;
+    }
+    return clipped.geometry ?? geometry;
+  } catch {
+    return geometry;
+  }
+}
+
 const MAX_RING_POINTS = 1800;
 
 /** Evenly thin a ring that has far more points than any widget needs to draw. */
@@ -345,7 +379,7 @@ export async function GET(request: NextRequest) {
       const data = await res.json();
       const feat = data.features?.[0];
       if (!feat?.geometry) return NextResponse.json({ error: 'Zip code not found' }, { status: 404 });
-      return NextResponse.json({ label: `ZIP ${q}`, geometry: feat.geometry }, { headers: CACHE_HEADER });
+      return NextResponse.json({ label: `ZIP ${q}`, geometry: simplifyGeometry(await clipWaterFromGeometry(feat.geometry)) }, { headers: CACHE_HEADER });
     }
 
     if (type === 'city') {
@@ -642,7 +676,7 @@ export async function GET(request: NextRequest) {
             const feat = tigerData.features?.[0];
             if (feat?.geometry) {
               return NextResponse.json(
-                { label: nbLabel || `ZIP ${zipCode}`, geometry: feat.geometry, source: 'attom+tiger-zip' },
+                { label: nbLabel || `ZIP ${zipCode}`, geometry: simplifyGeometry(await clipWaterFromGeometry(feat.geometry)), source: 'attom+tiger-zip' },
                 { headers: CACHE_HEADER },
               );
             }

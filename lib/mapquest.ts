@@ -719,6 +719,8 @@ export async function getMultiStopDirections(
 interface RouteMatrixOptions {
   routeType?: 'fastest' | 'shortest' | 'pedestrian' | 'bicycle';
   allToAll?: boolean;
+  /** Route every location to the FIRST one (drivers → pickup). */
+  manyToOne?: boolean;
 }
 
 interface RouteMatrixResult {
@@ -736,6 +738,7 @@ export async function getRouteMatrix(
       locations: locations.map(l => `${l.lat},${l.lng}`).join('|'),
       routeType: options.routeType || 'fastest',
       allToAll: (options.allToAll ?? false).toString(),
+      manyToOne: (options.manyToOne ?? false).toString(),
     });
     
     const res = await fetch(buildUrl(params));
@@ -761,6 +764,8 @@ export interface OptimizeRouteResult {
   legs?: { distance?: number; time?: number }[];
   shapePoints?: { lat: number; lng: number }[];
   legIndexes?: number[];
+  /** Traffic-adjusted total drive time in seconds (MapQuest route.realTime). */
+  realTimeSeconds?: number;
 }
 
 export async function optimizeRoute(locations: Location[]): Promise<OptimizeRouteResult | null> {
@@ -806,6 +811,10 @@ export async function optimizeRoute(locations: Location[]): Promise<OptimizeRout
       legs: route.legs || [],
       shapePoints: parseRouteShapePoints(route),
       legIndexes: legIndexes && legIndexes.length > 0 ? legIndexes : undefined,
+      realTimeSeconds:
+        Number.isFinite(route.realTime) && route.realTime > 0 && route.realTime < 1e7
+          ? route.realTime
+          : undefined,
     };
   } catch (err) {
     console.error('[optimizeRoute] Exception:', err);
