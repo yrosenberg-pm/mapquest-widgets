@@ -2011,6 +2011,9 @@ export default function MapQuestMap({
     }
     const routeLayerSignature = [
       showRoute ? 1 : 0,
+      // A basemap swap (light/dark toggle) replaces the style and wipes our
+      // layers, so the same route must redraw on the new epoch.
+      basemapEpoch,
       activeRouteSegments?.map((s) => `${s.color}:${s.coords?.length ?? 0}`).join(';') ?? 'none',
       polylineFingerprint,
       transitSegments?.length ?? 0,
