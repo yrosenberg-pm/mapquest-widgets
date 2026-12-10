@@ -71,17 +71,17 @@ const DEFAULT_CATEGORIES: Category[] = [
   { id: 'grocery', name: 'Groceries', icon: ShoppingCart, group: 'Amenities', mqCategory: 'multi:sic:541105,sic:541101,sic:541103,grocery store,supermarket', weight: 3 },
   { id: 'restaurant', name: 'Restaurants', icon: Utensils, group: 'Amenities', mqCategory: 'q:restaurant', weight: 2 },
   { id: 'coffee', name: 'Coffee Shops', icon: Coffee, group: 'Amenities', mqCategory: 'multi:sic:581214,sic:581228,q:coffee,q:coffee shop', weight: 1 },
-  { id: 'shopping', name: 'Shopping', icon: Store, group: 'Amenities', mqCategory: 'multi:sic:531101,sic:531102,sic:531104,sic:533101,q:shopping mall,q:department store,q:retail store', weight: 1 },
+  { id: 'shopping', name: 'Shopping', icon: Store, group: 'Amenities', mqCategory: 'multi:sic:531101,sic:531102,sic:531104,sic:533101,q:shopping mall,q:department store,q:retail', weight: 1 },
   { id: 'pharmacy', name: 'Pharmacy', icon: Pill, group: 'Amenities', mqCategory: 'sic:591205', weight: 2 },
   { id: 'banks', name: 'Banks', icon: Building2, group: 'Amenities', mqCategory: 'multi:sic:602101,q:bank,q:credit union', weight: 1 },
-  { id: 'parks', name: 'Parks', icon: Trees, group: 'Lifestyle', mqCategory: 'multi:sic:799601,sic:799604,sic:799951,sic:799971,q:playground,q:public park,q:recreation center', weight: 2 },
+  { id: 'parks', name: 'Parks', icon: Trees, group: 'Lifestyle', mqCategory: 'multi:sic:799601,sic:799604,sic:799951,sic:799971,q:playground,q:park,q:recreation center', weight: 2 },
   { id: 'fitness', name: 'Fitness', icon: Dumbbell, group: 'Lifestyle', mqCategory: 'sic:799101', weight: 1 },
-  { id: 'nightlife', name: 'Nightlife', icon: Wine, group: 'Lifestyle', mqCategory: 'multi:sic:581301,q:bar,q:nightclub,q:theater,q:entertainment venue', weight: 1 },
-  { id: 'petFriendly', name: 'Pet-Friendly', icon: Dog, group: 'Lifestyle', mqCategory: 'multi:sic:074201,sic:074220,sic:599902,sic:599969,sic:599929,q:dog park,q:pet store,q:veterinary,q:pet supplies,q:animal hospital,q:pet grooming', weight: 1 },
+  { id: 'nightlife', name: 'Nightlife', icon: Wine, group: 'Lifestyle', mqCategory: 'multi:sic:581301,q:nightclub,q:theater,q:entertainment venue,q:cocktail bar,q:live music', weight: 1 },
+  { id: 'petFriendly', name: 'Pet-Friendly', icon: Dog, group: 'Lifestyle', mqCategory: 'multi:sic:074201,sic:074220,q:dog park,q:pet store,q:pet shop,q:veterinary,q:pet supplies,q:animal hospital,q:pet grooming', weight: 1 },
   { id: 'healthcare', name: 'Healthcare', icon: HeartPulse, group: 'Healthcare', mqCategory: 'multi:sic:801101,sic:806201,hospital,urgent care,medical clinic', weight: 3 },
   { id: 'schools', name: 'Schools', icon: GraduationCap, group: 'Education', mqCategory: 'multi:sic:821101,sic:821102,sic:821103,sic:821104,sic:822101', weight: 2 },
   { id: 'daycare', name: 'Daycare', icon: Baby, group: 'Education', mqCategory: 'multi:sic:835101,sic:835071,sic:835999,q:preschool,q:daycare,q:child care,q:nursery school', weight: 2 },
-  { id: 'publicTransit', name: 'Public Transit', icon: Bus, group: 'Transportation', mqCategory: 'multi:sic:411101,sic:411104,sic:411201,sic:401101,sic:413101,sic:448301,metro station,subway,train station,light rail,trolley,streetcar,ferry terminal,transit center,amtrak,commuter rail', weight: 2 },
+  { id: 'publicTransit', name: 'Public Transit', icon: Bus, group: 'Transportation', mqCategory: 'multi:sic:411101,sic:411104,sic:411201,sic:401101,sic:413101,sic:448301,metro station,subway station,train station,light rail,trolley,streetcar,ferry terminal,transit center,amtrak,commuter rail', weight: 2 },
   { id: 'evCharging', name: 'EV Charging', icon: Zap, group: 'Transportation', mqCategory: 'multi:sic:554112,q:ev charging,q:charging station', weight: 1 },
 ];
 
@@ -388,6 +388,20 @@ export default function NeighborhoodScore({
       setCommuteLoading(false);
     }
   }, [location, workLocation]);
+
+  const calculateCommuteRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    calculateCommuteRef.current = calculateCommute;
+  }, [calculateCommute]);
+
+  // The commute has no button of its own: it runs as soon as both the home
+  // and work locations are known, and stays idle while the field is empty.
+  useEffect(() => {
+    if (location && workLocation && !commuteData && !commuteLoading) {
+      calculateCommuteRef.current?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location, workLocation, commuteData]);
 
 
   // Keep Tailwind classes for AddressAutocomplete compatibility
@@ -792,92 +806,6 @@ export default function NeighborhoodScore({
             onBoundsChange={handleMapBoundsChange}
           />
 
-          {/* Floating commute search bar — top-left of map */}
-          {location && (
-            <div className="absolute top-3 left-3 z-[1000]" style={{ pointerEvents: 'auto' }}>
-              {commuteData ? (
-                <div
-                  className="flex items-center gap-2.5 px-3 py-2 rounded-xl shadow-lg"
-                  style={{
-                    background: 'var(--bg-widget)',
-                    border: '1px solid var(--border-subtle)',
-                    backdropFilter: 'blur(12px)',
-                  }}
-                >
-                  <Briefcase className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#f59e0b' }} />
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex items-center gap-1">
-                      <Car className="w-3 h-3" style={{ color: accentColor }} />
-                      <span className="text-xs font-bold" style={{ color: accentColor }}>{commuteData.driveMinutes}m</span>
-                    </span>
-                    {commuteData.transitMinutes != null && (
-                      <span className="flex items-center gap-1">
-                        <Bus className="w-3 h-3" style={{ color: '#0ea5e9' }} />
-                        <span className="text-xs font-bold" style={{ color: '#0ea5e9' }}>{commuteData.transitMinutes}m</span>
-                      </span>
-                    )}
-                    {commuteData.walkMinutes != null && (
-                      <span className="flex items-center gap-1">
-                        <Footprints className="w-3 h-3" style={{ color: '#16a34a' }} />
-                        <span className="text-xs font-bold" style={{ color: '#16a34a' }}>{commuteData.walkMinutes}m</span>
-                      </span>
-                    )}
-                    {commuteData.bikeMinutes != null && (
-                      <span className="flex items-center gap-1">
-                        <Bike className="w-3 h-3" style={{ color: '#9333ea' }} />
-                        <span className="text-xs font-bold" style={{ color: '#9333ea' }}>{commuteData.bikeMinutes}m</span>
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => { setCommuteData(null); setWorkAddress(''); setWorkLocation(null); }}
-                    className="p-0.5 rounded-md transition-colors hover:opacity-70"
-                    style={{ color: 'var(--text-muted)' }}
-                    aria-label="Clear commute"
-                  >
-                    <span className="block text-xs leading-none">✕</span>
-                  </button>
-                </div>
-              ) : (
-                <div
-                  className="flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl shadow-lg"
-                  style={{
-                    background: 'var(--bg-widget)',
-                    border: '1px solid var(--border-subtle)',
-                    backdropFilter: 'blur(12px)',
-                    width: 260,
-                  }}
-                >
-                  <Briefcase className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--text-muted)' }} />
-                  <AddressAutocomplete
-                    value={workAddress}
-                    onChange={(v) => { setWorkAddress(v); if (!v) { setWorkLocation(null); setCommuteData(null); } }}
-                    onSelect={(result) => {
-                      if (result.lat && result.lng) setWorkLocation({ lat: result.lat, lng: result.lng });
-                    }}
-                    placeholder="Commute to work address…"
-                    darkMode={darkMode}
-                    inputBg="transparent"
-                    textColor={textColor}
-                    mutedText={mutedText}
-                    borderColor="transparent"
-                    className="flex-1 min-w-0"
-                    hideIcon
-                  />
-                  <button
-                    onClick={calculateCommute}
-                    disabled={commuteLoading || !workLocation}
-                    className="flex-shrink-0 p-1.5 rounded-lg disabled:opacity-30 hover:brightness-110 transition-all"
-                    style={{ background: accentColor, color: 'white' }}
-                    aria-label="Calculate commute"
-                  >
-                    {commuteLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Navigation className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Floating scorecard — bottom-right of map */}
           {overallScore !== null && (
             <div
@@ -981,6 +909,9 @@ export default function NeighborhoodScore({
                     setSelectedPlace(null);
                     setLocation(null);
                     setError(null);
+                    // Old commute times are for the old home; they recalculate
+                    // automatically once the new location's scores run.
+                    setCommuteData(null);
                   }
                 }}
                 onSelect={(result) => {
@@ -998,6 +929,72 @@ export default function NeighborhoodScore({
                 hideIcon
               />
             </div>
+            {/* Commute search — stacked under the location search */}
+            {commuteData ? (
+              <div
+                className="rounded-xl flex items-center gap-2.5 mt-2"
+                style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', padding: '10px 12px' }}
+              >
+                <Briefcase className="w-4 h-4 flex-shrink-0" style={{ color: '#f59e0b' }} />
+                <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                  <span className="flex items-center gap-1">
+                    <Car className="w-3 h-3" style={{ color: accentColor }} />
+                    <span className="text-xs font-bold" style={{ color: accentColor }}>{commuteData.driveMinutes}m</span>
+                  </span>
+                  {commuteData.transitMinutes != null && (
+                    <span className="flex items-center gap-1">
+                      <Bus className="w-3 h-3" style={{ color: '#0ea5e9' }} />
+                      <span className="text-xs font-bold" style={{ color: '#0ea5e9' }}>{commuteData.transitMinutes}m</span>
+                    </span>
+                  )}
+                  {commuteData.walkMinutes != null && (
+                    <span className="flex items-center gap-1">
+                      <Footprints className="w-3 h-3" style={{ color: '#16a34a' }} />
+                      <span className="text-xs font-bold" style={{ color: '#16a34a' }}>{commuteData.walkMinutes}m</span>
+                    </span>
+                  )}
+                  {commuteData.bikeMinutes != null && (
+                    <span className="flex items-center gap-1">
+                      <Bike className="w-3 h-3" style={{ color: '#9333ea' }} />
+                      <span className="text-xs font-bold" style={{ color: '#9333ea' }}>{commuteData.bikeMinutes}m</span>
+                    </span>
+                  )}
+                </div>
+                <button
+                  onClick={() => { setCommuteData(null); setWorkAddress(''); setWorkLocation(null); }}
+                  className="flex-shrink-0 p-0.5 rounded-md transition-colors hover:opacity-70"
+                  style={{ color: 'var(--text-muted)' }}
+                  aria-label="Clear commute"
+                >
+                  <span className="block text-xs leading-none">✕</span>
+                </button>
+              </div>
+            ) : (
+              <div
+                className="rounded-xl flex items-center gap-2.5 mt-2"
+                style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', padding: '10px 12px' }}
+              >
+                <Briefcase className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--text-muted)' }} />
+                <AddressAutocomplete
+                  value={workAddress}
+                  onChange={(v) => { setWorkAddress(v); if (!v) { setWorkLocation(null); setCommuteData(null); } }}
+                  onSelect={(result) => {
+                    if (result.lat && result.lng) setWorkLocation({ lat: result.lat, lng: result.lng });
+                  }}
+                  placeholder="Commute to work address…"
+                  darkMode={darkMode}
+                  inputBg={inputBg}
+                  textColor={textColor}
+                  mutedText={mutedText}
+                  borderColor={borderColor}
+                  className="flex-1 min-w-0"
+                  hideIcon
+                />
+                {commuteLoading && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" style={{ color: 'var(--text-muted)' }} />
+                )}
+              </div>
+            )}
             <button
               onClick={calculateScores}
               disabled={loading || (!address && !location)}

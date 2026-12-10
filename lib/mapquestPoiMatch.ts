@@ -9,20 +9,31 @@ function haystackForQMatch(sr: any): string {
   return `${name} ${gn} ${gnx}`;
 }
 
+function wordStart(hay: string, w: string): boolean {
+  return new RegExp(`(^|[^a-z0-9])${w}`).test(hay);
+}
+
 function tokenAppearsInHay(hay: string, raw: string): boolean {
   const w = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (w.length < 3) return false;
-  if (hay.includes(w)) return true;
-  if (w.length >= 5 && w.endsWith('ing') && hay.includes(w.slice(0, -3))) return true;
-  if (w.length >= 5 && w.endsWith('er') && hay.includes(w.slice(0, -2))) return true;
-  if (w.length >= 6 && w.endsWith('ery') && hay.includes(w.slice(0, -3))) return true;
+  // Short tokens must stand alone as a whole word (plus optional plural):
+  // a substring test turns q:bar into a match for Barbara, Barry, or barber.
+  if (w.length <= 4) {
+    return new RegExp(`(^|[^a-z0-9])${w}s?([^a-z0-9]|$)`).test(hay);
+  }
+  if (wordStart(hay, w)) return true;
+  if (w.endsWith('ing') && wordStart(hay, w.slice(0, -3))) return true;
+  if (w.endsWith('er') && wordStart(hay, w.slice(0, -2))) return true;
+  if (w.length >= 6 && w.endsWith('ery') && wordStart(hay, w.slice(0, -3))) return true;
   return false;
 }
 
 function matchQueryText(hay: string, q: string): boolean {
   const ql = q.trim().toLowerCase();
   if (!ql) return true;
-  if (hay.includes(ql)) return true;
+  // Whole-phrase substring shortcut only for multi-word queries; single words
+  // go through the word-boundary token match below.
+  if (/[\s,]/.test(ql) && hay.includes(ql)) return true;
   const normWords = ql
     .split(/[\s,]+/)
     .filter(Boolean)
@@ -31,8 +42,9 @@ function matchQueryText(hay: string, q: string): boolean {
   if (normWords.length === 0) return true;
   if (normWords.length === 1) return tokenAppearsInHay(hay, normWords[0]);
   const hits = normWords.filter((w) => tokenAppearsInHay(hay, w));
+  // Majority of words must hit. No single-word override: with it, "recreation
+  // center" matched every "...Center" and "metro station" every gas station.
   if (hits.length >= Math.ceil(normWords.length * 0.51)) return true;
-  if (normWords.some((w) => w.length >= 6 && tokenAppearsInHay(hay, w))) return true;
   return false;
 }
 
